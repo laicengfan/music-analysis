@@ -1,0 +1,31 @@
+# 依赖与 Python 虚拟环境
+node_modules/
+apps/server/audio-worker/.venv/
+apps/server/audio-worker/venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# 构建产物与缓存
+dist/
+*.tsbuildinfo
+.vite/
+.cache/
+coverage/
+
+# 本地测试数据与运行时存储（首次启动后端时会自动创建目录并写入最小内置示例）
+apps/server/data/
+
+# Monorepo 统一使用根目录 pnpm-lock.yaml，忽略子包遗留锁文件
+apps/client/pnpm-lock.yaml
+apps/server/pnpm-lock.yaml
+
+# 环境变量、日志与系统/IDE 临时文件
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

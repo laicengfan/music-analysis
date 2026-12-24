@@ -1,0 +1,623 @@
+/* 播放动效关键帧、画布各动效模式覆盖规则与音符球击发态样式 */
+
+@keyframes note-ring-bloom {
+  0% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  100% {
+    transform: scale(1.88);
+    opacity: 0;
+  }
+}
+
+@keyframes note-ring-bloom-long {
+  0% {
+    transform: scale(1);
+    opacity: 0.88;
+  }
+  100% {
+    transform: scale(2.06);
+    opacity: 0;
+  }
+}
+
+@keyframes note-ring-bloom-hihat {
+  0% {
+    transform: scale(1);
+    opacity: 0.82;
+  }
+  100% {
+    transform: scale(1.52);
+    opacity: 0;
+  }
+}
+
+@keyframes note-ring-bloom-crash {
+  0% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.14);
+    opacity: 0;
+  }
+}
+
+@keyframes note-sustain-halo {
+  0%,
+  100% {
+    transform: scale(1.16);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 0.18;
+  }
+}
+
+@keyframes note-image-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.78);
+    opacity: 0;
+  }
+}
+
+/* 动效：流光 · 基础丝带（ribbon）及全动效共享的纯 GPU 合成音符过渡 */
+.canvas-note-node {
+  opacity: var(--note-base-opacity, 1);
+  contain: layout style;
+  /* 仅过渡 GPU 合成层属性，避免多轨密集十六分音符引发 CPU box-shadow 重绘风暴 */
+  transition:
+    transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 280ms ease-out;
+}
+
+.canvas-flow-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.42);
+}
+
+.canvas-flow-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.92);
+}
+
+.canvas-flow-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+}
+
+/* 动效：光珠 · 轻快弹跳（orb）— 未播音柔和待命，已播音保持 100% 饱和度 */
+.canvas-orb-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.42);
+}
+
+.canvas-orb-playing .canvas-note-node.note-node-lit,
+.canvas-orb-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+}
+
+.canvas-orb-playing .drum-stem-group {
+  opacity: 0.24 !important;
+}
+
+.canvas-orb-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 动效：萤火 · 失重曳光（firefly）— 柔月唤醒质感，零生硬弹跳 */
+.canvas-firefly-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.38);
+  transition:
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 420ms ease-out;
+}
+
+.canvas-firefly-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.94);
+}
+
+.canvas-firefly-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1.05);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--note-ripple-color, currentColor) 64%, transparent);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease-out;
+}
+
+.canvas-firefly-playing .canvas-note-node.note-node-playing::after {
+  border-width: 1.4px;
+  animation: note-ring-bloom 0.98s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+.canvas-firefly-playing .drum-stem-group {
+  opacity: 0.22 !important;
+}
+
+.canvas-firefly-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 动效：绘谱 · 落笔勾勒（sketch）— 低饱和铅笔草稿逐音描墨绽放 */
+.canvas-sketch-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.22);
+  filter: saturate(0.22);
+  transform: scale(0.88);
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 320ms ease-out,
+    opacity 260ms ease-out;
+}
+
+.canvas-sketch-playing .canvas-note-node.note-node-lit {
+  opacity: var(--note-base-opacity, 1);
+  filter: saturate(1);
+  transform: scale(1);
+}
+
+.canvas-sketch-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+  filter: saturate(1.06);
+  transform: scale(1.09);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--note-ripple-color, currentColor) 48%, transparent);
+}
+
+.canvas-sketch-playing .canvas-note-node.note-node-playing::after {
+  border-width: 1.5px;
+  animation: note-ring-bloom 0.62s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+.canvas-sketch-playing .drum-stem-group {
+  opacity: 0.12 !important;
+}
+
+.canvas-sketch-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.78 !important;
+}
+
+/* 动效：星轨 · 极简轻唤（constellation）— 无冗余扩散环，适配复杂多轨清晰阅读 */
+.canvas-constellation-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.36);
+  transition:
+    transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 360ms ease-out;
+}
+
+.canvas-constellation-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.92);
+}
+
+.canvas-constellation-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1.06);
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--note-ripple-color, currentColor) 66%, transparent),
+    0 0 4px rgba(255, 255, 255, 0.55);
+}
+
+/* 星轨模式隐藏外扩光圈，保持极致通透 */
+.canvas-constellation-playing .canvas-note-node.note-node-playing::after,
+.canvas-constellation-playing .canvas-note-node.note-node-playing::before {
+  display: none !important;
+}
+
+.canvas-constellation-playing .drum-stem-group {
+  opacity: 0.18 !important;
+}
+
+.canvas-constellation-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.62 !important;
+}
+
+/* 动效：音盒 · 悬浮弹簧（chime）— 物理弹簧阻尼轻弹与悬空投影 */
+@keyframes chime-spring-pluck {
+  0% {
+    transform: translateY(0px) scale(1) rotate(0deg);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  }
+  16% {
+    transform: translateY(-7.5px) scale(1.08) rotate(-2.5deg);
+    box-shadow:
+      0 15px 18px -4px rgba(0, 0, 0, 0.36),
+      0 0 14px color-mix(in srgb, var(--note-ripple-color, currentColor) 52%, transparent);
+  }
+  38% {
+    transform: translateY(1.8px) scale(0.99) rotate(1.6deg);
+    box-shadow:
+      0 4px 8px -1px rgba(0, 0, 0, 0.22),
+      0 0 10px color-mix(in srgb, var(--note-ripple-color, currentColor) 40%, transparent);
+  }
+  58% {
+    transform: translateY(-3px) scale(1.03) rotate(-0.8deg);
+    box-shadow:
+      0 9px 12px -3px rgba(0, 0, 0, 0.28),
+      0 0 12px color-mix(in srgb, var(--note-ripple-color, currentColor) 44%, transparent);
+  }
+  80% {
+    transform: translateY(0.8px) scale(1.01) rotate(0.3deg);
+    box-shadow: 0 5px 10px -2px rgba(0, 0, 0, 0.22);
+  }
+  100% {
+    transform: translateY(-1.2px) scale(1.02) rotate(0deg);
+    box-shadow:
+      0 7px 12px -2px rgba(0, 0, 0, 0.25),
+      0 0 10px color-mix(in srgb, var(--note-ripple-color, currentColor) 36%, transparent);
+  }
+}
+
+.canvas-chime-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.48);
+}
+
+.canvas-chime-playing .canvas-note-node.note-node-lit {
+  opacity: var(--note-base-opacity, 1);
+}
+
+.canvas-chime-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+  animation: chime-spring-pluck 0.62s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+
+.canvas-chime-playing .canvas-note-node.note-node-playing::after {
+  display: none !important;
+}
+
+.canvas-chime-playing .drum-stem-group {
+  opacity: 0.28 !important;
+}
+
+.canvas-chime-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.76 !important;
+}
+
+/* 动效：纸鸢 · 气流双丝（kite）— 顺风微倾气动姿态 */
+.canvas-kite-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.4);
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 440ms ease-out,
+    opacity 320ms ease-out;
+}
+
+.canvas-kite-playing .canvas-note-node.note-node-lit {
+  opacity: var(--note-base-opacity, 1);
+}
+
+.canvas-kite-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+  transform: translateX(2px) rotate(3.2deg) scale(1.06);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--note-ripple-color, currentColor) 55%, transparent);
+}
+
+.canvas-kite-playing .drum-stem-group {
+  opacity: 0.24 !important;
+}
+
+.canvas-kite-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 动效：光雾 · 柔融晕染（shaderField）— WebGL SDF 光学流体场之上的柔光音符球 */
+.canvas-shaderfield-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.42);
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 380ms ease-out;
+}
+
+.canvas-shaderfield-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.94);
+}
+
+.canvas-shaderfield-playing .canvas-note-node.note-node-playing {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1.06);
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--note-ripple-color, currentColor) 62%, transparent),
+    inset 0 1px 3px rgba(255, 255, 255, 0.45);
+}
+
+.canvas-shaderfield-playing .canvas-note-node.note-node-playing::after,
+.canvas-shaderfield-playing .canvas-note-node.note-node-playing::before {
+  display: none !important;
+}
+
+.canvas-shaderfield-playing .drum-stem-group {
+  opacity: 0.22 !important;
+}
+
+.canvas-shaderfield-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 动效：液玻 · 折射流光（liquidGlass）— Apple 液态玻璃折射圆顶下的清脆抬升 */
+.canvas-liquidglass-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.44);
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms ease-out;
+}
+
+.canvas-liquidglass-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.96);
+}
+
+.canvas-liquidglass-playing .canvas-note-node.note-node-playing,
+.canvas-liquidglass-playing .canvas-note-node.note-node-playing.note-node-long:not(.note-role-drums),
+.canvas-liquidglass-playing .canvas-note-node.note-node-playing.note-role-drums {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1.11);
+  box-shadow:
+    0 6px 18px -4px rgba(0, 0, 0, 0.28),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.65),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.14);
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease-out;
+}
+
+.canvas-liquidglass-playing .canvas-note-node.note-node-playing::after,
+.canvas-liquidglass-playing .canvas-note-node.note-node-playing::before {
+  display: none !important;
+}
+
+.canvas-liquidglass-playing .drum-stem-group {
+  opacity: 0.2 !important;
+}
+
+.canvas-liquidglass-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 动效：液玻 · 霜玉空间（frostedGlass）— visionOS 空间磨砂玉质柔光 */
+.canvas-frostedglass-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.42);
+  transition:
+    transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 400ms ease-out;
+}
+
+.canvas-frostedglass-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.96);
+}
+
+.canvas-frostedglass-playing .canvas-note-node.note-node-playing,
+.canvas-frostedglass-playing .canvas-note-node.note-node-playing.note-node-long:not(.note-role-drums),
+.canvas-frostedglass-playing .canvas-note-node.note-node-playing.note-role-drums {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1.07);
+  box-shadow:
+    0 4px 18px -2px color-mix(in srgb, var(--note-ripple-color, currentColor) 44%, transparent),
+    inset 0 1px 2px rgba(255, 255, 255, 0.55);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease-out;
+}
+
+.canvas-frostedglass-playing .canvas-note-node.note-node-playing::after,
+.canvas-frostedglass-playing .canvas-note-node.note-node-playing::before {
+  display: none !important;
+}
+
+.canvas-frostedglass-playing .drum-stem-group {
+  opacity: 0.2 !important;
+}
+
+.canvas-frostedglass-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 动效：液玻 · 虹彩棱镜（prismGlass）— 高折射双色散棱镜晶莹击发 */
+.canvas-prismglass-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.4);
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms ease-out;
+}
+
+.canvas-prismglass-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.95);
+}
+
+.canvas-prismglass-playing .canvas-note-node.note-node-playing,
+.canvas-prismglass-playing .canvas-note-node.note-node-playing.note-node-long:not(.note-role-drums),
+.canvas-prismglass-playing .canvas-note-node.note-node-playing.note-role-drums {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1.12);
+  box-shadow:
+    0 6px 22px -3px color-mix(in srgb, var(--note-ripple-color, currentColor) 56%, transparent),
+    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.72);
+  transition:
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease-out;
+}
+
+.canvas-prismglass-playing .canvas-note-node.note-node-playing::after,
+.canvas-prismglass-playing .canvas-note-node.note-node-playing::before {
+  display: none !important;
+}
+
+.canvas-prismglass-playing .drum-stem-group {
+  opacity: 0.2 !important;
+}
+
+.canvas-prismglass-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+/* 默认动效：水波 · 涟漪散开（waterRipple）— 参考 Ant Design 极简无边框扩散水波 */
+@keyframes waterripple-tap {
+  0% {
+    transform: scale(1);
+  }
+  22% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.canvas-waterripple-playing .canvas-note-node {
+  opacity: calc(var(--note-base-opacity, 1) * 0.44);
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease-out;
+}
+
+.canvas-waterripple-playing .canvas-note-node.note-node-lit {
+  opacity: calc(var(--note-base-opacity, 1) * 0.96);
+}
+
+.canvas-waterripple-playing .canvas-note-node.note-node-playing,
+.canvas-waterripple-playing .canvas-note-node.note-node-playing.note-node-long:not(.note-role-drums),
+.canvas-waterripple-playing .canvas-note-node.note-node-playing.note-role-drums {
+  opacity: var(--note-base-opacity, 1);
+  transform: scale(1);
+  box-shadow: none;
+  animation: waterripple-tap 460ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+
+.canvas-waterripple-playing .canvas-note-node.note-node-playing.note-node-long:not(.note-role-drums) {
+  animation-duration: 720ms;
+}
+
+.canvas-waterripple-playing .canvas-note-node.note-node-playing::after,
+.canvas-waterripple-playing .canvas-note-node.note-node-playing::before,
+.canvas-waterripple-playing .canvas-note-node.note-node-playing .note-img-echo {
+  display: none !important;
+}
+
+.canvas-waterripple-playing .drum-stem-group {
+  opacity: 0.24 !important;
+}
+
+.canvas-waterripple-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+.drum-stem-group {
+  transition: opacity 380ms ease-out;
+}
+
+.drum-stem-group line {
+  transition: stroke-width 360ms ease-out;
+}
+
+.canvas-flow-playing .drum-stem-group {
+  opacity: 0.24 !important;
+}
+
+.canvas-flow-playing .drum-stem-group.drum-stem-lit {
+  opacity: 0.72 !important;
+}
+
+.drum-stem-group.drum-stem-playing {
+  opacity: 1 !important;
+  transition: opacity 90ms ease-out;
+}
+
+.drum-stem-group.drum-stem-playing line {
+  stroke-width: 2.8;
+  transition: stroke-width 90ms ease-out;
+}
+
+/* 击发瞬间 110ms 利落响应、克制 1.08x 浮起与极细发光空心环 */
+.note-node-playing {
+  z-index: 18 !important;
+  transform: scale(1.08);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--note-ripple-color, currentColor) 58%, transparent);
+  transition:
+    transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease-out;
+}
+
+.note-node-playing.note-has-image {
+  box-shadow: none;
+}
+
+/* 长时值/延音旋律音符：柔和连续丝光呼吸环（避免生硬抖动） */
+.note-node-playing.note-node-long:not(.note-role-drums) {
+  transform: scale(1.1);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--note-ripple-color, currentColor) 66%, transparent);
+}
+
+.note-node-playing.note-node-long:not(.note-role-drums):not(.note-has-image)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1.5px solid var(--note-ripple-color, currentColor);
+  background: transparent;
+  pointer-events: none;
+  animation: note-sustain-halo 1.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.note-node-playing.note-node-long:not(.note-role-drums)::after {
+  animation: note-ring-bloom-long 1.05s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+/* 架子鼓音符克制微弹反馈（按鼓件区分微幅缩放） */
+.note-node-playing.note-role-drums {
+  transform: scale(1.1);
+}
+
+.note-node-playing.note-drum-kick {
+  transform: scale(1.12);
+}
+
+.note-node-playing.note-drum-snare {
+  transform: scale(1.11);
+}
+
+.note-node-playing.note-drum-tom {
+  transform: scale(1.1);
+}
+
+.note-node-playing.note-drum-hihat {
+  transform: scale(1.07);
+}
+
+.note-node-playing.note-drum-hihat::after {
+  border-width: 1.25px;
+  animation: note-ring-bloom-hihat 0.48s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+.note-node-playing.note-drum-crash {
+  transform: scale(1.13);
+}
+
+.note-node-playing.note-drum-crash::after {
+  animation: note-ring-bloom-crash 1.05s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+/* 极细发光空心波纹环（替代厚重实心填充波纹） */
+.note-node-playing::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: transparent;
+  border: 1.75px solid var(--note-ripple-color, currentColor);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--note-ripple-color, currentColor) 54%, transparent);
+  pointer-events: none;
+  animation: note-ring-bloom 0.72s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+  will-change: transform, opacity;
+}
+
+.note-node-playing.note-has-image::after {
+  display: none !important;
+}
+
+.note-img-echo {
+  opacity: 0;
+}
+
+.note-node-playing .note-img-echo {
+  animation: note-image-ripple 0.72s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+  will-change: transform, opacity;
+}

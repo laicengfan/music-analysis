@@ -1,0 +1,185 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 20% 98%;
+    --foreground: 240 10% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 8%;
+    --primary: 217 91% 52%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 94%;
+    --secondary-foreground: 240 10% 14%;
+    --muted: 220 14% 94%;
+    --muted-foreground: 220 9% 42%;
+    --accent: 220 14% 92%;
+    --accent-foreground: 240 10% 10%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 220 13% 86%;
+    --input: 220 13% 84%;
+    --ring: 217 91% 52%;
+    --radius: 0.5rem;
+    --canvas-bg: 220 20% 96%;
+    --canvas-grid: rgba(15, 23, 42, 0.06);
+    --canvas-barline: rgba(15, 23, 42, 0.16);
+  }
+
+  .dark {
+    --background: 240 10% 3.9%;
+    --foreground: 0 0% 98%;
+    --card: 240 10% 6.5%;
+    --card-foreground: 0 0% 98%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 14%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 240 5% 15%;
+    --muted-foreground: 240 5% 64.9%;
+    --accent: 240 5% 17%;
+    --accent-foreground: 0 0% 98%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 5% 17%;
+    --input: 240 5% 18%;
+    --ring: 217 91% 60%;
+    --canvas-bg: 230 20% 6%;
+    --canvas-grid: rgba(255, 255, 255, 0.04);
+    --canvas-barline: rgba(255, 255, 255, 0.12);
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    font-size: 13px;
+  }
+}
+
+/* 确保 Ant Design Vue 按钮内的 Lucide SVG 图标与文字垂直居中对齐 */
+.ant-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ant-btn > svg,
+.ant-btn > span > svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.ant-btn-sm {
+  font-size: 12px !important;
+}
+
+/* 右侧属性检查器 InspectorPanel 平滑滑入/收起过渡 */
+.inspector-slide-enter-active,
+.inspector-slide-leave-active {
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  width: 312px;
+}
+
+.inspector-slide-enter-from,
+.inspector-slide-leave-to {
+  width: 0;
+  opacity: 0;
+  transform: translateX(20px);
+}
+
+/* 左侧动机库 MotifLibraryPanel 与讲解气泡淡入上浮过渡 */
+.panel-fade-up-enter-active,
+.panel-fade-up-leave-active {
+  transition:
+    opacity 0.24s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  max-height: 320px;
+  overflow: hidden;
+}
+
+.panel-fade-up-enter-from,
+.panel-fade-up-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+.fade-fast-enter-active,
+.fade-fast-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.fade-fast-enter-from,
+.fade-fast-leave-to {
+  opacity: 0;
+  transform: translateY(-2px);
+}
+
+/* 顶部多声部叠加对比栏 VoiceOverlayBar 平滑展开/折叠过渡 */
+.overlay-bar-slide-enter-active,
+.overlay-bar-slide-leave-active {
+  transition:
+    max-height 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-top 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+  max-height: 120px;
+}
+
+.overlay-bar-slide-enter-from,
+.overlay-bar-slide-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+@keyframes eq-bar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-eq-bar {
+  transform-origin: bottom center;
+  animation: eq-bar 0.72s ease-in-out infinite;
+}
+
+/* 浏览器原生 View Transitions API：列表页 <-> 编辑页共享标题/BPM/拍号过渡 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.24s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-group(hero-project-title),
+::view-transition-group(hero-project-bpm),
+::view-transition-group(hero-project-sig) {
+  animation-duration: 0.34s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-old(hero-project-title),
+::view-transition-new(hero-project-title),
+::view-transition-old(hero-project-bpm),
+::view-transition-new(hero-project-bpm),
+::view-transition-old(hero-project-sig),
+::view-transition-new(hero-project-sig) {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}

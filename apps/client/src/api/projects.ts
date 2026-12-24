@@ -1,0 +1,51 @@
+/**
+ * 曲目库前端 API 客户端：封装曲目列表查询、详情获取、创建、局部更新（含画布底色）与删除请求。
+ */
+import { request } from './http';
+import type {
+  Project,
+  ProjectListQuery,
+  ProjectListResponse,
+  ProjectPayload,
+  UpdateProjectPayload,
+} from '@/types/project';
+
+export const projectsApi = {
+  /** 分页与关键词查询曲目列表 */
+  list(query: ProjectListQuery = {}): Promise<ProjectListResponse> {
+    const params = new URLSearchParams();
+    if (query.keyword) params.set('keyword', query.keyword);
+    if (query.page) params.set('page', String(query.page));
+    if (query.size) params.set('size', String(query.size));
+    const qs = params.toString();
+    return request<ProjectListResponse>(`/projects${qs ? `?${qs}` : ''}`);
+  },
+
+  /** 查询单个曲目元信息 */
+  getById(id: string): Promise<Project> {
+    return request<Project>(`/projects/${encodeURIComponent(id)}`);
+  },
+
+  /** 创建新曲目 */
+  create(payload: ProjectPayload): Promise<Project> {
+    return request<Project>('/projects', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 局部更新曲目元信息（含 BPM、拍号、调号与画布默认底色） */
+  update(id: string, payload: UpdateProjectPayload): Promise<Project> {
+    return request<Project>(`/projects/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** 删除曲目及关联数据 */
+  remove(id: string): Promise<void> {
+    return request<void>(`/projects/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+};
