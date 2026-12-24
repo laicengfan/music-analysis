@@ -23,6 +23,7 @@ import { useStemSplitStore } from '@/stores/stemSplitStore';
 import { useEditorStore } from '../stores/editorStore';
 import { editorApi } from '../api/editorApi';
 import type { AudioStemItem } from '../api/audioApi';
+import { DEMO_LOCAL_SETUP_COMMAND, IS_DEMO_MODE } from '@/demo/demoBackend';
 
 const stemStore = useStemSplitStore();
 const editorStore = useEditorStore();
@@ -203,12 +204,13 @@ function getStemDownloadName(stem: AudioStemItem): string {
 }
 
 async function copySetupCommand() {
-  if (!stemStore.env?.setupCommand) return;
+  const cmd = IS_DEMO_MODE ? DEMO_LOCAL_SETUP_COMMAND : stemStore.env?.setupCommand;
+  if (!cmd) return;
   try {
-    await navigator.clipboard.writeText(stemStore.env.setupCommand);
+    await navigator.clipboard.writeText(cmd);
     message.success('已复制安装命令');
   } catch {
-    message.info(`请在终端执行：${stemStore.env.setupCommand}`);
+    message.info(`请在终端执行：${cmd}`);
   }
 }
 
@@ -231,9 +233,38 @@ function handleFileSelected(e: Event) {
     @cancel="stemStore.closeModal()"
   >
     <div class="space-y-4 py-1">
+      <!-- 静态演示模式专属提示：AI 音轨分离需本地运行 Python Worker -->
+      <div
+        v-if="IS_DEMO_MODE"
+        class="space-y-3 rounded-lg border border-sky-500/35 bg-sky-500/10 p-5"
+      >
+        <div class="flex items-start gap-2.5">
+          <AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+          <div class="min-w-0 space-y-1.5 text-xs">
+            <p class="m-0 font-semibold text-foreground">
+              当前为 GitHub Pages 纯前端静态演示版
+            </p>
+            <p class="m-0 leading-relaxed text-foreground/80">
+              AI 音轨分离、主唱去和声与 6 鼓件识别依赖本地 Python / PyTorch 推理引擎，静态页面无法直接运行。你可以克隆仓库并在本地一键安装后使用完整能力：
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 rounded bg-background/85 px-2.5 py-1.5 font-mono text-[11px]">
+          <code class="flex-1 truncate">{{ DEMO_LOCAL_SETUP_COMMAND }}</code>
+          <a-button size="small" type="text" @click="copySetupCommand">
+            <template #icon><Copy class="h-3.5 w-3.5" /></template>
+          </a-button>
+        </div>
+
+        <div class="flex items-center justify-end">
+          <a-button size="small" type="primary" @click="stemStore.closeModal()">关闭</a-button>
+        </div>
+      </div>
+
       <!-- 静默环境检测加载态 -->
       <div
-        v-if="stemStore.envLoading"
+        v-else-if="stemStore.envLoading"
         class="flex flex-col items-center justify-center gap-2.5 rounded-lg border border-border/70 bg-background/50 py-12"
       >
         <a-spin />

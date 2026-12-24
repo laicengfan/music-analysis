@@ -2,6 +2,7 @@
  * 本地 AI 音频引擎前端 API 客户端：封装环境检测、6 轨分轨上传、任务轮询、去和声、6 鼓件识别与纯伴奏混音。
  */
 import { request } from '@/api/http';
+import { IS_DEMO_MODE, demoAudioApi } from '@/demo/demoBackend';
 
 export interface AudioEnvStatus {
   python: string;
@@ -72,6 +73,7 @@ export interface AudioSeparationJob {
 export const audioApi = {
   /** 检测本地 Python / ffmpeg / PyTorch MPS 与 AI 模型依赖状态 */
   checkEnv(refresh = false): Promise<AudioEnvStatus> {
+    if (IS_DEMO_MODE) return demoAudioApi.checkEnv();
     return request<AudioEnvStatus>(`/audio/env${refresh ? '?refresh=1' : ''}`, {
       timeoutMs: 30_000,
     });
@@ -79,6 +81,7 @@ export const audioApi = {
 
   /** 上传音频文件并创建异步 6 轨分离任务 */
   async startSeparation(projectId: string, file: File): Promise<AudioSeparationJob> {
+    if (IS_DEMO_MODE) return demoAudioApi.startSeparation(projectId, file);
     const form = new FormData();
     form.append('file', file);
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/audio/separate`, {
@@ -98,6 +101,7 @@ export const audioApi = {
 
   /** 轮询分轨/去和声/识鼓任务实时进度 */
   async getJob(jobId: string): Promise<AudioSeparationJob> {
+    if (IS_DEMO_MODE) return demoAudioApi.getJob(jobId);
     const res = await request<{ job: AudioSeparationJob }>(
       `/audio/jobs/${encodeURIComponent(jobId)}`,
     );
@@ -106,6 +110,7 @@ export const audioApi = {
 
   /** 触发 Mel-Band RoFormer 主唱与和声二次分离 */
   async deharmonizeVocals(jobId: string, model: string): Promise<AudioSeparationJob> {
+    if (IS_DEMO_MODE) return demoAudioApi.deharmonizeVocals(jobId, model);
     const res = await request<{ job: AudioSeparationJob }>(
       `/audio/jobs/${encodeURIComponent(jobId)}/deharmonize`,
       {
@@ -119,6 +124,7 @@ export const audioApi = {
 
   /** 触发 MDX23C-DrumSep 6 鼓件分离与鼓点 MIDI 识别 */
   async transcribeDrums(jobId: string, bpm?: number | null): Promise<AudioSeparationJob> {
+    if (IS_DEMO_MODE) return demoAudioApi.transcribeDrums(jobId, bpm);
     const res = await request<{ job: AudioSeparationJob }>(
       `/audio/jobs/${encodeURIComponent(jobId)}/drums-to-midi`,
       {
@@ -132,6 +138,7 @@ export const audioApi = {
 
   /** 合成无主唱 320kbps 纯伴奏 MP3 */
   async mixInstrumental(jobId: string): Promise<AudioSeparationJob> {
+    if (IS_DEMO_MODE) return demoAudioApi.mixInstrumental(jobId);
     const res = await request<{ job: AudioSeparationJob }>(
       `/audio/jobs/${encodeURIComponent(jobId)}/instrumental`,
       {

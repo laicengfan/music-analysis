@@ -2,6 +2,16 @@
 
 基于 **Vue 3 + TypeScript + Vite + Tailwind CSS + Ant Design Vue + Tone.js + WebGL** 与 **Hono + Node.js + Python ML（Demucs v4 / Mel-Band RoFormer / MDX23C-DrumSep）** 构建的全栈音乐结构可视化、多声部对比与教学/视频动效录制工作台。
 
+## 在线静态演示
+
+推送到 GitHub 并开启 Pages（Source 选择 **GitHub Actions**）后，可通过以下地址零门槛体验：
+
+- **https://laicengfan.github.io/music-analysis/**
+
+静态演示模式基于 `VITE_DEMO_MODE=true` 构建，内置 3 首教学示例曲目，使用浏览器 `localStorage` 保存编辑改动：
+- **在线可直接体验**：全部 12 种播放动效（含 Apple 液态玻璃）、Tone.js 多乐器回放、多声部叠加对比、鼓谱拟声球体、禅意舞台模式、音符/动机编辑与撤销重做、MIDI 导入导出。
+- **需本地部署体验**：AI 音轨分离、主唱去和声与 6 鼓件转 MIDI（依赖本地 Python / PyTorch 推理引擎）。
+
 ---
 
 ## 核心文档导航
@@ -33,7 +43,7 @@ music-analysis-v2/
 ## 30 秒快速启动（本地开发）
 
 ```bash
-# 1. 安装 Node/Workspace 依赖（需 Node >= 20, pnpm >= 9）
+# 1. 安装 Node/Workspace 依赖（需 Node >= 20, pnpm >= 8）
 pnpm install
 
 # 2. （可选，使用 AI 音频分轨/去和声/识鼓功能时执行）安装 Python 3.11 + PyTorch MPS 虚拟环境

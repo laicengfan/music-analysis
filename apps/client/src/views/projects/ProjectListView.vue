@@ -17,6 +17,7 @@ import {
   User,
 } from 'lucide-vue-next';
 import { useProjectStore } from '@/stores/project';
+import { IS_DEMO_MODE, resetDemoDatabase } from '@/demo/demoBackend';
 import {
   prefetchProject,
   transitionProjectId,
@@ -28,6 +29,13 @@ import AppHeader from '@/components/layout/AppHeader.vue';
 const router = useRouter();
 const projectStore = useProjectStore();
 let hoverPrefetchTimer: number | null = null;
+
+/** 静态演示模式：将浏览器本地演示库恢复到初始 3 首示例曲目 */
+async function handleResetDemoData() {
+  resetDemoDatabase();
+  await projectStore.fetchProjects();
+  message.success('已重置为初始演示数据');
+}
 
 function customRow(record: Project) {
   return {
@@ -164,6 +172,19 @@ function goToDetail(project: Pick<Project, 'id'>) {
         </a-button>
       </div>
     </div>
+
+    <!-- 静态演示模式提示条 -->
+    <a-alert
+      v-if="IS_DEMO_MODE"
+      type="info"
+      show-icon
+      message="当前为在线静态演示版：可直接体验 12 种播放动效（含 Apple 液态玻璃）、多乐器音频回放、多声部叠加对比、禅意舞台与 MIDI 导入导出，所有编辑改动自动保存在本地浏览器。"
+      class="mb-4"
+    >
+      <template #action>
+        <a-button size="small" @click="handleResetDemoData">重置演示数据</a-button>
+      </template>
+    </a-alert>
 
     <!-- 错误提示条 -->
     <a-alert

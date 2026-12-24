@@ -1,13 +1,16 @@
 /** 前端路由配置：按路由懒加载主页与编辑器，并在列表 <-> 详情切换时启用 View Transitions API 过渡 */
 import { nextTick } from 'vue';
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router';
 import { transitionProjectId } from '@/features/editor/stores/projectPrefetch';
 
 const ProjectListView = () => import('@/views/projects/ProjectListView.vue');
 const MusicEditorView = () => import('@/features/editor/views/MusicEditorView.vue');
 
 const router = createRouter({
-  history: createWebHistory(),
+  history:
+    import.meta.env.VITE_DEMO_MODE === 'true'
+      ? createWebHashHistory(import.meta.env.BASE_URL)
+      : createWebHistory(),
   routes: [
     {
       path: '/',
