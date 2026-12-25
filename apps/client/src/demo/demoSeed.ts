@@ -1,10 +1,9 @@
 /**
  * 纯前端静态演示模式种子数据模块：
- * 仅包含 3 首精选教学示例曲目（不含任何私人本地测试数据），每次调用返回全新深拷贝，
- * 便于访客在 GitHub Pages 上零门槛体验多声部叠加、鼓谱、歌词与 Apple 液态玻璃等 12 种播放动效。
+ * 仅包含精选教学示例曲目（含《多声部对比示例》6 声部纯色音符球演示，不含任何个人图片资产），
+ * 每次调用返回全新深拷贝，便于访客在 GitHub Pages 上零门槛体验多声部叠加、鼓谱、歌词与 12 种播放动效。
  */
 import type {
-  DrumPart,
   Motif,
   Note,
   PhraseNode,
@@ -12,8 +11,14 @@ import type {
   Project,
 } from '@music-analysis/shared';
 import type { ProjectImageAsset } from '@/features/editor/api/editorApi';
+import {
+  FEATURED_MULTI_VOICE_MOTIFS,
+  FEATURED_MULTI_VOICE_PHRASES,
+  FEATURED_MULTI_VOICE_PROJECT,
+  FEATURED_MULTI_VOICE_SETTINGS,
+} from './demoMultiVoiceSeed';
 
-/** 演示模式浏览器端内存/localStorage 数据库结构 */
+/** 演示模式浏览器端内存/IndexedDB 数据库结构 */
 export interface DemoDatabase {
   projects: Project[];
   phrases: Record<string, PhraseNode[]>;
@@ -47,38 +52,26 @@ function n(
   };
 }
 
-/** 构造架子鼓示例音符（自动使用中文拟声词音符渲染规则） */
-function d(
-  id: string,
-  drumPart: DrumPart,
-  duration: Note['duration'],
-  height: number,
-): Note {
-  return n(id, 1, duration, height, {
-    drum_part: drumPart,
-    is_rest: false,
-  });
-}
-
 function buildSeedDatabase(): DemoDatabase {
   const projects: Project[] = [
+    FEATURED_MULTI_VOICE_PROJECT,
     {
       id: 'demo-mc',
-      name: 'Merry Christmas Mr. Lawrence（经典主题多声部示例）',
-      bpm: 84,
+      name: 'Merry Christmas Mr. Lawrence',
+      bpm: 80,
       time_signature: '4/4',
-      author: '教学示例 · 多声部叠加',
-      key_signature: 'F',
+      author: '坂本龙一',
+      key_signature: 'C',
       canvas_bg: '',
       create_time: '2026-12-01',
       update_time: '2026-12-25',
     },
     {
       id: 'demo-autumn',
-      name: '秋日小调叙事曲（Apple 液态玻璃推荐）',
+      name: '秋日小调叙事曲',
       bpm: 76,
       time_signature: '3/4',
-      author: '教学示例 · 抒情小调',
+      author: '原创分析谱',
       key_signature: 'Am',
       canvas_bg: '#0f172a',
       create_time: '2026-12-05',
@@ -86,10 +79,10 @@ function buildSeedDatabase(): DemoDatabase {
     },
     {
       id: 'demo-etude',
-      name: '星光大调练习曲（歌词与光珠动效示例）',
+      name: '星光大调练习曲',
       bpm: 120,
       time_signature: '4/4',
-      author: '教学示例 · 大调练习',
+      author: '原创分析谱',
       key_signature: 'C',
       canvas_bg: '',
       create_time: '2026-12-10',
@@ -98,27 +91,16 @@ function buildSeedDatabase(): DemoDatabase {
   ];
 
   const phrases: Record<string, PhraseNode[]> = {
+    'demo-haruhikage': FEATURED_MULTI_VOICE_PHRASES,
     'demo-mc': [
       {
-        id: 'cat-demo-mc',
-        title: '主题段落 · 多声部对比',
+        id: 'cat-demo-mc-a',
+        title: 'A 段',
         is_category: true,
         children: [
           {
-            id: 'demo-mc-lead',
-            title: '主旋律 · 钢琴右手',
-            is_category: false,
-            children: [],
-          },
-          {
-            id: 'demo-mc-bass',
-            title: '和声低音 · 钢琴左手',
-            is_category: false,
-            children: [],
-          },
-          {
-            id: 'demo-mc-drums',
-            title: '轻节奏鼓组 · 鼓谱演示',
+            id: 'demo-mc-a1',
+            title: '乐句 A1',
             is_category: false,
             children: [],
           },
@@ -157,104 +139,65 @@ function buildSeedDatabase(): DemoDatabase {
   };
 
   const motifs: Record<string, Motif[]> = {
-    // 1. 经典主题多声部示例
-    'demo-mc-lead': [
+    ...FEATURED_MULTI_VOICE_MOTIFS,
+    // 1. Merry Christmas Mr. Lawrence（乐句 A1 原始旋律，共 4 组动机 22 音）
+    'demo-mc-a1': [
       {
-        id: 'mc-m1',
-        name: '核心四音动机 α',
-        group_name: '主题呈现',
-        group_height: 2,
+        id: 'mot-mc-1',
+        name: '动机1',
+        group_name: '上行推进',
+        group_height: 1,
         group_color: '#3b82f6',
-        annotation: '点击上方「声部叠加」可同时播放左手低音与轻鼓组对比',
         notes: [
-          n('mc-1', 5, 4, 10, { is_dotted: true }),
-          n('mc-2', 6, 8, 11),
-          n('mc-3', 5, 4, 10),
-          n('mc-4', 3, 4, 8),
+          n('mc1-1', 2, 8, 7),
+          n('mc1-2', 3, 8, 10),
+          n('mc1-3', 2, 8, 7),
+          n('mc1-4', 6, 8, 4, { octave: 'low' }),
+          n('note-cyqlmvk', 2, 2, 7),
         ],
       },
       {
-        id: 'mc-m2',
-        name: '下行呼应 β',
-        group_name: '呼吸收束',
+        id: 'mot-pu6ehy3',
+        name: '动机2',
+        group_name: '上行推进',
         group_height: 1,
-        group_color: '#ef4444',
-        annotation: '级进下行形成温柔的乐句停顿感',
+        group_color: '#3b82f6',
         notes: [
-          n('mc-5', 2, 4, 7),
-          n('mc-6', 1, 2, 5),
-          n('mc-7', 5, 4, 3, { octave: 'low' }),
+          n('note-v1cepwa', 2, 4, 7, { is_rest: true }),
+          n('note-8iotofo', 2, 8, 7),
+          n('note-jjh0j25', 3, 8, 9),
+          n('note-59pz48n', 2, 8, 7),
+          n('note-t81j30c', 3, 8, 9),
+          n('note-k5cthcs', 5, 8, 11),
+          n('note-2xtfutf', 3, 8, 9),
         ],
       },
       {
-        id: 'mc-m3',
-        name: '模进推进 α′',
-        group_name: '情绪上扬',
-        group_height: 2,
-        group_color: '#10b981',
-        annotation: '整体移高一级并延伸至高音区，推动旋律向前',
-        notes: [
-          n('mc-8', 6, 4, 11, { is_dotted: true }),
-          n('mc-9', 1, 8, 13, { octave: 'high' }),
-          n('mc-10', 6, 4, 11),
-          n('mc-11', 5, 4, 10),
-          n('mc-12', 3, 2, 8),
-        ],
-      },
-    ],
-    'demo-mc-bass': [
-      {
-        id: 'mc-b1',
-        name: '低音支撑Ⅰ-Ⅴ',
-        group_name: '左手低音',
+        id: 'mot-jezwtze',
+        name: '动机3',
+        group_name: '上行推进',
         group_height: 1,
-        group_color: '#6366f1',
+        group_color: '#3b82f6',
         notes: [
-          n('mcb-1', 1, 2, 3, { octave: 'low' }),
-          n('mcb-2', 5, 2, 2, { octave: 'low' }),
-          n('mcb-3', 4, 2, 4, { octave: 'low' }),
-          n('mcb-4', 1, 2, 3, { octave: 'low' }),
+          n('note-og533zv', 2, 8, 7),
+          n('note-tmy5pdd', 3, 8, 10),
+          n('note-yba2wmg', 2, 8, 7),
+          n('note-gjerd4c', 6, 8, 4, { octave: 'low' }),
+          n('note-70bbeg7', 1, 2, 7),
         ],
       },
       {
-        id: 'mc-b2',
-        name: '低音回落Ⅳ-Ⅰ',
-        group_name: '左手低音',
+        id: 'mot-7sxeelx',
+        name: '动机4',
+        group_name: '上行推进',
         group_height: 1,
-        group_color: '#8b5cf6',
+        group_color: '#3b82f6',
         notes: [
-          n('mcb-5', 2, 2, 4, { octave: 'low' }),
-          n('mcb-6', 5, 2, 2, { octave: 'low' }),
-          n('mcb-7', 1, 1, 3, { octave: 'low' }),
-        ],
-      },
-    ],
-    'demo-mc-drums': [
-      {
-        id: 'mc-d1',
-        name: '基础轻律动 A',
-        group_name: '鼓组循环',
-        group_height: 1,
-        group_color: '#f59e0b',
-        notes: [
-          d('mcd-1', 'crash', 4, 12),
-          d('mcd-2', 'hihat', 4, 10),
-          d('mcd-3', 'snare', 4, 8),
-          d('mcd-4', 'hihat', 4, 10),
-        ],
-      },
-      {
-        id: 'mc-d2',
-        name: '收束填充 B',
-        group_name: '鼓组循环',
-        group_height: 1,
-        group_color: '#ec4899',
-        notes: [
-          d('mcd-5', 'kick', 4, 5),
-          d('mcd-6', 'hihat', 8, 10),
-          d('mcd-7', 'hihat', 8, 10),
-          d('mcd-8', 'snare', 4, 8),
-          d('mcd-9', 'kick', 4, 5),
+          n('note-11filbn', 1, 4, 10, { is_rest: true }),
+          n('note-53opth8', 1, 4, 10, { octave: 'high' }),
+          n('note-kc8z3w1', 7, 8, 7),
+          n('note-yebxc0x', 5, 8, 4),
+          n('note-okonqbw', 3, 4, 1),
         ],
       },
     ],
@@ -342,29 +285,19 @@ function buildSeedDatabase(): DemoDatabase {
   };
 
   const phraseSettings: Record<string, PhraseViewSettings> = {
-    'demo-mc-lead': {
+    ...FEATURED_MULTI_VOICE_SETTINGS,
+    'demo-mc-a1': {
       play_effect: 'waterRipple',
       instrument: 'grand_piano',
       show_contour: true,
-      show_annotations: true,
       show_intervals: false,
+      show_annotations: true,
+      minimal_mode: false,
+      canvas_bg: '',
+      canvas_zoom: 1,
       voice_role: 'melody',
-      notation_mode: 'fixed',
-      key_signature: 'F',
-    },
-    'demo-mc-bass': {
-      play_effect: 'waterRipple',
-      instrument: 'cello',
-      show_contour: true,
-      voice_role: 'melody',
-      notation_mode: 'fixed',
-      key_signature: 'F',
-    },
-    'demo-mc-drums': {
-      play_effect: 'chime',
-      instrument: 'drum_kit',
-      show_contour: false,
-      voice_role: 'drums',
+      notation_mode: 'movable',
+      key_signature: 'C',
     },
     'demo-autumn-lead': {
       play_effect: 'liquidGlass',

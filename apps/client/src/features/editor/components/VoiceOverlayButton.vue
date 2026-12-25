@@ -39,7 +39,7 @@ const tooltipTitle = computed(() =>
 
 <template>
   <a-tooltip :title="tooltipTitle || undefined" placement="bottomRight">
-    <span class="inline-flex">
+    <span class="inline-flex" data-onboarding="overlay-btn">
       <a-button
         size="small"
         :disabled="isButtonDisabled"

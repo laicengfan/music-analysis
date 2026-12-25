@@ -166,8 +166,8 @@ function handleClear() {
             :class="[
               'inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium',
               tIdx < targetCount
-                ? 'bg-primary/12 text-primary'
-                : 'bg-amber-500/12 text-amber-500 line-through opacity-75',
+                ? 'bg-primary/15 text-primary'
+                : 'bg-amber-500/15 text-amber-500 line-through opacity-75',
             ]"
           >
             {{ tok }}

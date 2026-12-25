@@ -1,4 +1,4 @@
-"""Music Analysis v2 Python 音频引擎公共工具模块（事件输出、MP3 转码、BPM 估算与进度心跳）。"""
+"""Music Analysis Python 音频引擎公共工具模块（事件输出、MP3 转码、BPM 估算与进度心跳）。"""
 
 from __future__ import annotations
 

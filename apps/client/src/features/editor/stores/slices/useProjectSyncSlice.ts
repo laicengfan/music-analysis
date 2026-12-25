@@ -1,9 +1,9 @@
 /**
  * 项目同步与持久化领域切片：
  * 负责工作区/曲目加载、乐句切换（带缓存与防乱序代数）、编辑态快照与回滚、
- * 乐句树保存/复制、视图设置持久化、本曲动机库懒加载与图片资产上传删除。
+ * 乐句树保存/复制及视图设置持久化（图片资产与动机库已拆分至 useProjectAssetsSlice）。
  */
-import type { Ref, ShallowRef } from 'vue';
+import type { Ref } from 'vue';
 import {
   PLAY_EFFECT_MODES,
   inferVoiceRoleFromMotifs,
@@ -15,7 +15,7 @@ import {
   type VoiceRole,
 } from '@music-analysis/shared';
 import { projectsApi } from '@/api/projects';
-import { editorApi, type LibraryMotifItem, type ProjectImageAsset } from '../../api/editorApi';
+import { editorApi, type ProjectImageAsset } from '../../api/editorApi';
 import { audioEngine, type InstrumentId } from '../../audio/AudioEngine';
 import {
   invalidateProjectPrefetch,
@@ -33,10 +33,6 @@ export interface ProjectSyncSliceDeps {
   phraseTree: Ref<PhraseNode[]>;
   activePhraseId: Ref<string | null>;
   motifs: Ref<Motif[]>;
-  motifLibrary: ShallowRef<LibraryMotifItem[]>;
-  motifLibraryLoading: Ref<boolean>;
-  projectImages: Ref<ProjectImageAsset[]>;
-  imageUploading: Ref<boolean>;
   selectedNoteIds: Ref<string[]>;
   selectedMotifId: Ref<string | null>;
   loading: Ref<boolean>;
@@ -62,6 +58,12 @@ export interface ProjectSyncSliceDeps {
   mainTrackMuted: Ref<boolean>;
   focusedTrackId: Ref<string | null>;
   soloTrackId: Ref<string | null>;
+  resetMotifLibrary: () => void;
+  ensureMotifLibraryLoaded: (force?: boolean) => Promise<void>;
+  patchMotifLibraryForPhrase: (phraseId: string, updatedMotifs: Motif[]) => void;
+  refreshMotifLibraryIfLoaded: () => Promise<void>;
+  setProjectImages: (images: ProjectImageAsset[]) => void;
+  loadProjectImagesFallback: (projectId: string, isStillCurrent: () => boolean) => void;
   setSuppressDirty: (val: boolean) => void;
   clearHistory: () => void;
   stopPlayback: () => void;
@@ -73,10 +75,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     phraseTree,
     activePhraseId,
     motifs,
-    motifLibrary,
-    motifLibraryLoading,
-    projectImages,
-    imageUploading,
     selectedNoteIds,
     selectedMotifId,
     loading,
@@ -102,6 +100,12 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     mainTrackMuted,
     focusedTrackId,
     soloTrackId,
+    resetMotifLibrary,
+    ensureMotifLibraryLoaded,
+    patchMotifLibraryForPhrase,
+    refreshMotifLibraryIfLoaded,
+    setProjectImages,
+    loadProjectImagesFallback,
     setSuppressDirty,
     clearHistory,
     stopPlayback,
@@ -109,10 +113,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
 
   // 乐句级曲谱内存缓存，减少切换乐句与叠加声部的重复请求
   const phraseMotifsCache = new Map<string, Motif[]>();
-  // 动机库懒加载项目标记、在途请求合并与防乱序代数
-  let motifLibraryLoadedForProjectId: string | null = null;
-  let motifLibraryInflight: { projectId: string; promise: Promise<void> } | null = null;
-  let motifLibraryGen = 0;
 
   // 进入编辑态时留存的回滚快照（cancelEditMode 时恢复）
   let editSnapshot: Motif[] | null = null;
@@ -124,50 +124,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
 
   function invalidateCurrentProjectPrefetch() {
     invalidateProjectPrefetch(project.value?.id);
-  }
-
-  /** 按需懒加载本曲全量动机库（仅进入编辑态时请求一次） */
-  async function ensureMotifLibraryLoaded(force = false): Promise<void> {
-    const projId = project.value?.id;
-    if (!projId) return;
-    if (!force && motifLibraryLoadedForProjectId === projId) return;
-    if (!force && motifLibraryInflight?.projectId === projId) return motifLibraryInflight.promise;
-
-    const myGen = ++motifLibraryGen;
-    motifLibraryLoading.value = true;
-    const task = (async () => {
-      try {
-        const items = await editorApi.getMotifLibrary(projId);
-        if (myGen === motifLibraryGen && project.value?.id === projId) {
-          motifLibrary.value = items;
-          motifLibraryLoadedForProjectId = projId;
-        }
-      } catch {
-        // 非致命错误：下次进入编辑态可自动重试加载动机库
-      } finally {
-        if (myGen === motifLibraryGen) {
-          motifLibraryLoading.value = false;
-          motifLibraryInflight = null;
-        }
-      }
-    })();
-    motifLibraryInflight = { projectId: projId, promise: task };
-    return task;
-  }
-
-  function patchMotifLibraryForPhrase(phraseId: string, updatedMotifs: Motif[]) {
-    if (!project.value?.id || motifLibraryLoadedForProjectId !== project.value.id) return;
-    const title = findPhraseTitle(phraseTree.value, phraseId) || '未命名乐句';
-    const nextItems = motifLibrary.value.filter((it) => it.phraseId !== phraseId);
-    for (const m of updatedMotifs) {
-      nextItems.push({ phraseId, phraseTitle: title, motif: m });
-    }
-    motifLibrary.value = nextItems;
-  }
-
-  async function refreshMotifLibraryIfLoaded(): Promise<void> {
-    if (!project.value?.id || motifLibraryLoadedForProjectId !== project.value.id) return;
-    await ensureMotifLibraryLoaded(true);
   }
 
   function applyPhraseSettings(phraseId: string | null, loadedMotifs?: Motif[]) {
@@ -241,6 +197,21 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
       notation_mode: notationMode.value,
       key_signature: keySignature.value,
       voice_role: voiceRole.value,
+    };
+  }
+
+  async function savePhraseSettings(
+    phraseId: string,
+    patch: Partial<PhraseViewSettings>,
+  ): Promise<void> {
+    const saved = await editorApi.updatePhraseSettings(phraseId, patch);
+    invalidateCurrentProjectPrefetch();
+    phraseSettingsMap.value = {
+      ...phraseSettingsMap.value,
+      [phraseId]: {
+        ...(phraseSettingsMap.value[phraseId] ?? {}),
+        ...saved,
+      },
     };
   }
 
@@ -359,11 +330,10 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
   function applyPrefetchedProject(cached: Omit<PrefetchedProjectEntry, 'ts'>) {
     project.value = clone(cached.project);
     phraseTree.value = clone(cached.phraseTree);
-    motifLibrary.value = [];
-    motifLibraryLoadedForProjectId = null;
+    resetMotifLibrary();
     phraseSettingsMap.value = clone(cached.phraseSettings ?? {});
     if (cached.images) {
-      projectImages.value = clone(cached.images);
+      setProjectImages(cached.images);
     }
     prewarmProjectInstruments(cached.phraseTree);
     if (cached.firstLeafId && cached.firstMotifs) {
@@ -396,7 +366,7 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
       if (project.value?.id !== projectId) {
         project.value = null;
         phraseTree.value = [];
-        motifLibrary.value = [];
+        resetMotifLibrary();
         activePhraseId.value = null;
         motifs.value = [];
         phraseMotifsCache.clear();
@@ -423,16 +393,7 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     if (hasFreshPrefetch && cached) {
       applyPrefetchedProject(cached);
       if (!cached.images) {
-        void editorApi
-          .listImages(projectId)
-          .then((items) => {
-            if (myLoadGen === loadProjectGen && project.value?.id === projectId) {
-              projectImages.value = items;
-            }
-          })
-          .catch(() => {
-            if (myLoadGen === loadProjectGen) projectImages.value = [];
-          });
+        loadProjectImagesFallback(projectId, () => myLoadGen === loadProjectGen);
       }
       loading.value = false;
       return;
@@ -465,16 +426,7 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
         firstMotifs: ws.firstMotifs,
       });
       if (!ws.images) {
-        void editorApi
-          .listImages(projectId)
-          .then((items) => {
-            if (myLoadGen === loadProjectGen && project.value?.id === projectId) {
-              projectImages.value = items;
-            }
-          })
-          .catch(() => {
-            if (myLoadGen === loadProjectGen) projectImages.value = [];
-          });
+        loadProjectImagesFallback(projectId, () => myLoadGen === loadProjectGen);
       }
     } finally {
       if (myLoadGen === loadProjectGen) loading.value = false;
@@ -746,42 +698,8 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     await selectPhrase(phraseId);
   }
 
-  async function uploadProjectImageDataUrl(dataUrl: string): Promise<ProjectImageAsset> {
-    if (!project.value) {
-      throw new Error('当前未加载曲目');
-    }
-    imageUploading.value = true;
-    try {
-      const asset = await editorApi.uploadImage(project.value.id, dataUrl);
-      invalidateCurrentProjectPrefetch();
-      projectImages.value = [asset, ...projectImages.value.filter((a) => a.url !== asset.url)];
-      return asset;
-    } finally {
-      imageUploading.value = false;
-    }
-  }
-
-  async function deleteProjectImage(asset: ProjectImageAsset): Promise<void> {
-    if (!project.value) return;
-    await editorApi.deleteImage(project.value.id, asset.filename);
-    invalidateCurrentProjectPrefetch();
-    projectImages.value = projectImages.value.filter((a) => a.url !== asset.url);
-    for (const m of motifs.value) {
-      if (m.group_image_url === asset.url) {
-        m.group_image_url = '';
-      }
-      for (const n of m.notes) {
-        if (n.image_url === asset.url) {
-          n.image_url = '';
-        }
-      }
-    }
-  }
-
   return {
     getMotifsCached,
-    ensureMotifLibraryLoaded,
-    refreshMotifLibraryIfLoaded,
     prefetchProject,
     loadProject,
     selectPhrase,
@@ -792,10 +710,9 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     cancelEditMode,
     saveCurrentMotifs,
     updateProjectMeta,
+    savePhraseSettings,
     savePhraseNotationSettings,
     saveCurrentPhraseSettings,
     setInstrument,
-    uploadProjectImageDataUrl,
-    deleteProjectImage,
   };
 }

@@ -10,6 +10,7 @@ import * as toneMidiPkg from '@tonejs/midi';
 import type { DrumPart, Motif, Note, NoteDuration, VoiceRole } from '../schemas/music.js';
 import { computeTimeline } from './theory.js';
 import { DEFAULT_DRUM_BASE_COLOR, DRUM_PART_META, mapMidiToDrumHit } from './drums.js';
+import { MAJOR_KEY_OPTIONS } from '../constants.js';
 
 const Midi =
   (toneMidiPkg as unknown as { Midi?: typeof toneMidiPkg.Midi; default?: { Midi: typeof toneMidiPkg.Midi } }).Midi ??
@@ -28,22 +29,6 @@ const MIDI_PC_TO_FIXED_DO: ReadonlyArray<{ melody: number; accidental: Note['acc
   { melody: 6, accidental: 'default' }, // A
   { melody: 6, accidental: 'sharp' },   // A#
   { melody: 7, accidental: 'default' }, // B
-];
-
-/** 12 个常用大调主音下拉选项及其相对 C 的半音偏移（pc: 0..11） */
-export const MAJOR_KEY_OPTIONS: ReadonlyArray<{ value: string; label: string; pc: number }> = [
-  { value: 'C', label: '1=C', pc: 0 },
-  { value: 'Db', label: '1=Db', pc: 1 },
-  { value: 'D', label: '1=D', pc: 2 },
-  { value: 'Eb', label: '1=Eb', pc: 3 },
-  { value: 'E', label: '1=E', pc: 4 },
-  { value: 'F', label: '1=F', pc: 5 },
-  { value: 'F#', label: '1=F#', pc: 6 },
-  { value: 'G', label: '1=G', pc: 7 },
-  { value: 'Ab', label: '1=Ab', pc: 8 },
-  { value: 'A', label: '1=A', pc: 9 },
-  { value: 'Bb', label: '1=Bb', pc: 10 },
-  { value: 'B', label: '1=B', pc: 11 },
 ];
 
 const KEY_NAME_TO_PC: Record<string, number> = Object.fromEntries(

@@ -254,6 +254,7 @@ function handleTickClick(firstNoteId: string | null) {
 <template>
   <!-- 轻平精确播控胶囊（平底基底 + 轻盈光晕环） -->
   <div
+    data-onboarding="transport-capsule"
     :class="[
       'group/transport inline-flex h-8 shrink-0 items-center gap-2 justify-self-center rounded-full border border-border/80 bg-secondary/60 pl-1.5 pr-3 transition-all duration-200',
       disabled ? 'pointer-events-none opacity-45' : '',
@@ -492,7 +493,7 @@ function handleTickClick(firstNoteId: string | null) {
               :class="[
                 'flex h-7 w-full cursor-pointer items-center justify-between rounded border-0 px-2 text-left transition-colors',
                 store.speed === opt.value
-                  ? 'bg-primary/12 font-semibold text-primary'
+                  ? 'bg-primary/15 font-semibold text-primary'
                   : 'bg-transparent text-foreground hover:bg-accent',
               ]"
               @click="selectSpeed(opt.value)"
@@ -530,7 +531,7 @@ function handleTickClick(firstNoteId: string | null) {
               :class="[
                 'flex h-7 w-full cursor-pointer items-center justify-between rounded border-0 px-2 text-left transition-colors',
                 store.instrument === opt.id
-                  ? 'bg-primary/12 font-medium text-primary'
+                  ? 'bg-primary/15 font-medium text-primary'
                   : 'bg-transparent text-foreground hover:bg-accent',
               ]"
               @click="selectInstrument(opt.id)"

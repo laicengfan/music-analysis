@@ -159,10 +159,10 @@ function handleSwitchProject(projectId: string) {
 
 <template>
   <header
-    class="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 overflow-x-auto border-b border-border bg-card/95 px-4"
+    class="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 overflow-x-auto border-b border-border bg-card/95 px-4"
   >
     <!-- 左侧：返回与快速切换胶囊 + 项目标题 + 速度/拍号 -->
-    <div class="flex min-w-0 items-center gap-2.5 justify-self-start">
+    <div class="flex w-full min-w-0 items-center gap-2.5 justify-self-start overflow-hidden">
       <div class="inline-flex h-8 shrink-0 items-center overflow-hidden rounded-lg border border-border/80 bg-secondary/40 shadow-sm">
         <a-tooltip title="返回曲库列表" placement="bottom">
           <button
@@ -259,6 +259,7 @@ function handleSwitchProject(projectId: string) {
           <button
             type="button"
             aria-label="切换其他曲目"
+            data-onboarding="header-switcher"
             :class="[
               'flex h-full cursor-pointer items-center gap-1 border-0 px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
               switcherOpen ? 'bg-accent text-foreground' : 'bg-transparent',
@@ -270,11 +271,11 @@ function handleSwitchProject(projectId: string) {
           </button>
         </a-popover>
       </div>
-      <div class="h-4 w-px bg-border" />
-      <div v-if="store.project" class="flex min-w-0 items-center gap-2.5">
+      <div class="h-4 w-px shrink-0 bg-border" />
+      <div v-if="store.project" class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         <a-tooltip :title="truncatedMap['proj-title'] ? store.project.name : ''" placement="bottom">
           <span
-            class="truncate text-sm font-semibold text-foreground"
+            class="block min-w-0 max-w-[140px] xl:max-w-[190px] 2xl:max-w-[240px] truncate text-sm font-semibold text-foreground"
             :style="
               store.transitionProjectId === store.project.id
                 ? { viewTransitionName: 'hero-project-title' }
@@ -349,10 +350,11 @@ function handleSwitchProject(projectId: string) {
             <button
               type="button"
               aria-label="修改拍速、拍号与主调"
+              data-onboarding="header-meta"
               :class="[
                 'inline-flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-full border-0 px-3 font-mono text-[11px] font-medium tabular-nums outline-none select-none transition-all duration-150 focus:outline-none focus-visible:outline-none',
                 metaPopoverOpen
-                  ? 'bg-primary/12 text-primary shadow-[0_0_0_2px_hsl(var(--primary)/0.16)]'
+                  ? 'bg-primary/15 text-primary shadow-[0_0_0_2px_hsl(var(--primary)/0.16)]'
                   : 'bg-secondary/60 text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-accent hover:text-foreground',
               ]"
               :style="
@@ -417,6 +419,7 @@ function handleSwitchProject(projectId: string) {
             <a-button
               size="small"
               type="primary"
+              data-onboarding="save-btn"
               :loading="store.saving"
               :disabled="!store.activePhraseId && !store.dirty"
               @click="emit('save')"
@@ -437,6 +440,7 @@ function handleSwitchProject(projectId: string) {
           <a-button
             size="small"
             type="primary"
+            data-onboarding="edit-btn"
             :disabled="!store.project"
             @click="store.enterEditMode()"
           >
@@ -449,6 +453,7 @@ function handleSwitchProject(projectId: string) {
       <a-tooltip title="沉浸全屏播放与视频录制导出" placement="bottomRight">
         <a-button
           size="small"
+          data-onboarding="record-btn"
           :disabled="!store.activePhraseId"
           @click="emit('openRecord')"
         >

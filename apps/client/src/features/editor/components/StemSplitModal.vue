@@ -242,10 +242,10 @@ function handleFileSelected(e: Event) {
           <AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
           <div class="min-w-0 space-y-1.5 text-xs">
             <p class="m-0 font-semibold text-foreground">
-              当前为 GitHub Pages 纯前端静态演示版
+              AI 音轨拆分需连接本地音频引擎
             </p>
             <p class="m-0 leading-relaxed text-foreground/80">
-              AI 音轨分离、主唱去和声与 6 鼓件识别依赖本地 Python / PyTorch 推理引擎，静态页面无法直接运行。你可以克隆仓库并在本地一键安装后使用完整能力：
+              AI 音轨分离、主唱去和声与 6 鼓件识别依赖本地 Python / PyTorch 推理环境。你可以克隆仓库并在本地一键安装后使用：
             </p>
           </div>
         </div>
@@ -257,8 +257,17 @@ function handleFileSelected(e: Event) {
           </a-button>
         </div>
 
-        <div class="flex items-center justify-end">
-          <a-button size="small" type="primary" @click="stemStore.closeModal()">关闭</a-button>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <a-button size="small" @click="stemStore.closeModal()">关闭</a-button>
+          <a-button
+            v-if="editorStore.project"
+            size="small"
+            type="primary"
+            @click="stemStore.requestOpenMidiImport()"
+          >
+            <template #icon><FileMusic class="h-3.5 w-3.5" /></template>
+            已有 MIDI？直接导入分析
+          </a-button>
         </div>
       </div>
 

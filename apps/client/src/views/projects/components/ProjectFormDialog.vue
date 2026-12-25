@@ -4,7 +4,12 @@
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import type { FormInstance } from 'ant-design-vue';
+import { AudioWaveform, Drum, FilePlus2, Music2 } from 'lucide-vue-next';
 import { MAJOR_KEY_OPTIONS, type Project, type ProjectPayload } from '@music-analysis/shared';
+import {
+  PROJECT_TEMPLATE_OPTIONS,
+  type ProjectTemplateId,
+} from '@/utils/projectTemplates';
 
 interface Props {
   open: boolean;
@@ -15,7 +20,7 @@ const props = defineProps<Props>();
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
-  submit: [payload: ProjectPayload, editingId?: string];
+  submit: [payload: ProjectPayload, editingId?: string, templateId?: ProjectTemplateId];
 }>();
 
 const TIME_SIG_PRESETS = [
@@ -42,6 +47,24 @@ const form = reactive({
   keySignature: 'C',
   author: '',
 });
+const selectedTemplate = ref<ProjectTemplateId>('blank');
+
+const TEMPLATE_ICON_MAP = {
+  blank: FilePlus2,
+  pop_44: Music2,
+  ballad_68: AudioWaveform,
+  drums_groove: Drum,
+} as const;
+
+function selectTemplate(tplId: ProjectTemplateId) {
+  selectedTemplate.value = tplId;
+  const tpl = PROJECT_TEMPLATE_OPTIONS.find((item) => item.id === tplId);
+  if (!tpl) return;
+  form.bpm = tpl.bpm;
+  form.numerator = tpl.numerator;
+  form.denominator = tpl.denominator;
+  form.keySignature = tpl.keySignature;
+}
 
 const isEditing = computed(() => Boolean(props.editingProject));
 
@@ -65,6 +88,7 @@ watch(
       form.denominator = 4;
       form.keySignature = 'C';
       form.author = '';
+      selectedTemplate.value = 'blank';
     }
     void nextTick(() => {
       window.setTimeout(() => nameInputRef.value?.focus?.(), 60);
@@ -100,6 +124,7 @@ async function handleOk() {
         author: form.author.trim(),
       },
       props.editingProject?.id,
+      isEditing.value ? undefined : selectedTemplate.value,
     );
   } catch {
     // AntD 表单会自动在字段下方展示校验提示
@@ -112,7 +137,7 @@ async function handleOk() {
 <template>
   <a-modal
     :open="props.open"
-    :title="isEditing ? '编辑分析项目' : '新建分析项目'"
+    :title="isEditing ? '编辑曲目' : '新建曲目'"
     :confirm-loading="submitting"
     :ok-text="isEditing ? '保存' : '创建并进入'"
     cancel-text="取消"
@@ -128,6 +153,34 @@ async function handleOk() {
       class="mt-4"
       @keydown.enter="handleFormEnter"
     >
+      <a-form-item v-if="!isEditing" label="初始乐谱">
+        <div class="grid grid-cols-2 gap-2.5">
+          <button
+            v-for="tpl in PROJECT_TEMPLATE_OPTIONS"
+            :key="tpl.id"
+            type="button"
+            :aria-pressed="selectedTemplate === tpl.id"
+            :class="['template-card', selectedTemplate === tpl.id ? 'is-selected' : '']"
+            @click="selectTemplate(tpl.id)"
+          >
+            <span class="template-card-icon">
+              <component :is="TEMPLATE_ICON_MAP[tpl.id]" class="h-4 w-4" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2">
+                <span class="template-card-title truncate">{{ tpl.name }}</span>
+                <span class="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/75">
+                  {{ tpl.numerator }}/{{ tpl.denominator }}
+                </span>
+              </span>
+              <span class="mt-0.5 block truncate text-[11.5px] leading-snug text-muted-foreground">
+                {{ tpl.desc }}
+              </span>
+            </span>
+          </button>
+        </div>
+      </a-form-item>
+
       <a-form-item
         label="曲目名称"
         name="name"
@@ -197,3 +250,91 @@ async function handleOk() {
     </a-form>
   </a-modal>
 </template>
+
+<style scoped>
+/* 对齐同弹窗 Ant Design Vue 输入框样式，显式覆盖原生 button 默认的 3D 凸起边框 */
+.template-card {
+  appearance: none;
+  display: flex;
+  width: 100%;
+  cursor: pointer;
+  align-items: center;
+  gap: 10px;
+  border-radius: 6px;
+  border: 1px solid #d9d9d9;
+  background-color: #ffffff;
+  padding: 10px 12px;
+  text-align: left;
+  outline: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.template-card:hover {
+  border-color: #3b82f6;
+}
+
+.template-card.is-selected {
+  border-color: #3b82f6;
+  background-color: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+}
+
+.template-card-icon {
+  display: flex;
+  height: 32px;
+  width: 32px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background-color: #f1f5f9;
+  color: #64748b;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.template-card.is-selected .template-card-icon {
+  background-color: #3b82f6;
+  color: #ffffff;
+}
+
+.template-card-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: hsl(var(--foreground));
+}
+
+.template-card.is-selected .template-card-title {
+  font-weight: 600;
+  color: #2563eb;
+}
+
+:global(.dark) .template-card {
+  border-color: #424242;
+  background-color: #141414;
+}
+
+:global(.dark) .template-card:hover {
+  border-color: #3b82f6;
+}
+
+:global(.dark) .template-card.is-selected {
+  border-color: #3b82f6;
+  background-color: rgba(59, 130, 246, 0.14);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18);
+}
+
+:global(.dark) .template-card-icon {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #94a3b8;
+}
+
+:global(.dark) .template-card.is-selected .template-card-icon {
+  background-color: #3b82f6;
+  color: #ffffff;
+}
+
+:global(.dark) .template-card.is-selected .template-card-title {
+  color: #60a5fa;
+}
+</style>

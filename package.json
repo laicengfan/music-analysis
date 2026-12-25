@@ -1,6 +1,6 @@
 {
-  "name": "music-analysis-v2",
-  "version": "0.2.0",
+  "name": "music-analysis",
+  "version": "1.1.0",
   "private": true,
   "scripts": {
     "dev:server": "pnpm --filter @music-analysis/server dev",

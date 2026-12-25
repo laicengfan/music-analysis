@@ -3,7 +3,14 @@
  * 多声部叠加/分轨对比泳道渲染子组件：
  * 渲染各叠加轨的标题条、动机胶囊与带 v-memo 的视口裁剪音符球，支持命令式播放高亮注册。
  */
+import { ref, watch } from 'vue';
+import type { Motif } from '@music-analysis/shared';
 import { useEditorStore } from '../../stores/editorStore';
+import {
+  canFitMotifGroupName,
+  formatMotifHeaderTooltip,
+  isMotifTitleOverflowing,
+} from '../../utils/motifHeader';
 import type { VisibleOverlayLane, ZoomMetrics } from './canvasTypes';
 
 defineProps<{
@@ -17,6 +24,39 @@ defineProps<{
 }>();
 
 const store = useEditorStore();
+const truncatedHeaderMap = ref<Record<string, boolean>>({});
+
+watch(
+  [() => store.activePhraseId, () => store.canvasZoom],
+  () => {
+    truncatedHeaderMap.value = {};
+  },
+);
+
+function checkOverlayHeaderTruncated(key: string, event: MouseEvent) {
+  const root = event.currentTarget as HTMLElement | null;
+  if (!root) return;
+  const textEls = root.querySelectorAll<HTMLElement>('[data-motif-text]');
+  let isTruncated = false;
+  for (const el of textEls) {
+    if (el.scrollWidth > el.clientWidth + 1) {
+      isTruncated = true;
+      break;
+    }
+  }
+  truncatedHeaderMap.value[key] = isTruncated;
+}
+
+function getOverlayTooltipTitle(phraseId: string, hdr: { motif: Motif; width: number }): string {
+  const key = `${phraseId}:${hdr.motif.id}`;
+  const groupHidden =
+    Boolean(hdr.motif.group_name) && !canFitMotifGroupName(hdr.width, hdr.motif.name, false);
+  const titleLikelyTruncated = isMotifTitleOverflowing(hdr.width, hdr.motif.name, false);
+  if (truncatedHeaderMap.value[key] || groupHidden || titleLikelyTruncated) {
+    return formatMotifHeaderTooltip(hdr.motif.name, hdr.motif.group_name);
+  }
+  return '';
+}
 </script>
 
 <template>
@@ -45,10 +85,17 @@ const store = useEditorStore();
         </span>
       </div>
 
-      <div
+      <a-tooltip
         v-for="hdr in lane.visibleHeaders"
         :key="`ov-hdr-${lane.phraseId}-${hdr.motif.id}`"
-        class="pointer-events-none absolute z-10 flex h-7 items-center gap-2 overflow-hidden rounded-lg px-2.5"
+        :title="getOverlayTooltipTitle(lane.phraseId, hdr)"
+        placement="top"
+      >
+      <div
+        :class="[
+          'absolute z-10 flex h-7 items-center gap-2 overflow-hidden rounded-lg px-2.5',
+          store.isEditing ? 'pointer-events-none' : 'pointer-events-auto cursor-default',
+        ]"
         :style="{
           left: `${hdr.x}px`,
           top: `${lane.laneTop + 32}px`,
@@ -61,25 +108,34 @@ const store = useEditorStore();
           opacity: store.isTrackDimmed(lane.phraseId) ? 0.25 : store.isEditing ? 0.44 : 1,
           transition: 'opacity 200ms ease',
         }"
+        @mouseenter="checkOverlayHeaderTruncated(`${lane.phraseId}:${hdr.motif.id}`, $event)"
       >
         <span
           class="h-2 w-2 shrink-0 rounded-full"
           :style="{ backgroundColor: hdr.motif.group_color || lane.color }"
         />
         <span
-          class="truncate text-[12.5px] font-medium leading-none tracking-[-0.01em]"
+          data-motif-text
+          :class="[
+            'text-[12.5px] font-medium leading-none tracking-[-0.01em]',
+            hdr.motif.group_name && canFitMotifGroupName(hdr.width, hdr.motif.name, false)
+              ? 'shrink-0'
+              : 'min-w-0 flex-1 truncate',
+          ]"
           :style="{ color: headerTextColor }"
         >
           {{ hdr.motif.name || '未命名动机' }}
         </span>
         <span
-          v-if="hdr.motif.group_name"
-          class="shrink-0 truncate text-[11px] font-normal leading-none opacity-55"
+          v-if="hdr.motif.group_name && canFitMotifGroupName(hdr.width, hdr.motif.name, false)"
+          data-motif-text
+          class="min-w-0 flex-1 truncate text-[11px] font-normal leading-none opacity-55"
           :style="{ color: headerTextColor }"
         >
           · {{ hdr.motif.group_name }}
         </span>
       </div>
+      </a-tooltip>
     </template>
 
     <div

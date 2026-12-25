@@ -1,7 +1,8 @@
 /**
- * 纯前端静态演示模式虚拟后端：
- * 当构建环境变量 VITE_DEMO_MODE === 'true' 时启用，使用 localStorage（无存储环境自动降级内存）
- * 完整模拟曲目管理、乐句树、动机分片、视图设置与音符头像接口，无需启动后端即可在线体验。
+ * 纯前端静态运行模式虚拟后端：
+ * 当构建环境变量 VITE_DEMO_MODE === 'true' 时启用，优先使用 IndexedDB（突破 5MB 上限）
+ * 并平滑迁移旧版 localStorage 数据；在无存储环境下自动降级为内存态。
+ * 完整模拟曲目管理、乐句树、动机分片、视图设置与音符头像接口。
  */
 import type {
   Motif,
@@ -22,19 +23,25 @@ import type {
   ProjectWorkspaceData,
 } from '@/features/editor/api/editorApi';
 import type { AudioEnvStatus, AudioSeparationJob } from '@/features/editor/api/audioApi';
+import { idbDelete, idbGet, idbSet } from './demoIndexedDb';
 import { createDemoSeedData, type DemoDatabase } from './demoSeed';
 
-/** 是否运行于 GitHub Pages 纯前端静态演示模式 */
+/** 是否运行于纯前端静态构建模式 */
 export const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
-const DEMO_STORAGE_KEY = 'music_analysis_demo_db_v1';
+const DEMO_STORAGE_KEY = 'music_analysis_demo_db_v3';
 const DEMO_AUDIO_UNSUPPORTED_MSG =
-  '当前为 GitHub Pages 纯前端静态演示版，AI 音轨分离需克隆仓库后在本地启动后端运行';
+  'AI 音轨拆分需连接本地音频引擎，请克隆仓库并在本地启动后端服务后使用';
 
 export const DEMO_LOCAL_SETUP_COMMAND =
   'git clone https://github.com/laicengfan/music-analysis.git && cd music-analysis && pnpm install && bash apps/server/audio-worker/setup.sh';
 
 let memoryDb: DemoDatabase | null = null;
+let loadPromise: Promise<DemoDatabase> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+let persistPending = false;
+let persistScheduled = false;
+let persistGen = 0;
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -44,35 +51,34 @@ function todayString(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function readDb(): DemoDatabase {
-  if (memoryDb) return memoryDb;
+function normalizeDb(parsed: Partial<DemoDatabase> | null | undefined): DemoDatabase | null {
+  if (!parsed || !Array.isArray(parsed.projects) || !parsed.phrases || !parsed.motifs) {
+    return null;
+  }
+  return {
+    projects: parsed.projects,
+    phrases: parsed.phrases,
+    motifs: parsed.motifs,
+    phraseSettings: parsed.phraseSettings ?? {},
+    images: parsed.images ?? {},
+  };
+}
+
+function readLegacyLocalStorage(): DemoDatabase | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<DemoDatabase>;
-        if (Array.isArray(parsed.projects) && parsed.phrases && parsed.motifs) {
-          memoryDb = {
-            projects: parsed.projects,
-            phrases: parsed.phrases,
-            motifs: parsed.motifs,
-            phraseSettings: parsed.phraseSettings ?? {},
-            images: parsed.images ?? {},
-          };
-          return memoryDb;
-        }
+        return normalizeDb(JSON.parse(raw) as Partial<DemoDatabase>);
       }
     }
   } catch {
-    // localStorage 不可用或内容损坏时平滑回退到内置种子数据
+    // 忽略不可用或损坏的 localStorage 数据
   }
-  memoryDb = createDemoSeedData();
-  writeDb(memoryDb);
-  return memoryDb;
+  return null;
 }
 
-function writeDb(db: DemoDatabase): void {
-  memoryDb = db;
+function fallbackWriteLocalStorage(db: DemoDatabase): void {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(db));
@@ -82,9 +88,87 @@ function writeDb(db: DemoDatabase): void {
   }
 }
 
-/** 清除浏览器端缓存并恢复为初始 3 首教学示例曲目 */
-export function resetDemoDatabase(): void {
-  memoryDb = createDemoSeedData();
+/** 立即将当前待写入快照排入串行持久化队列（避免高频批量操作重复全库深拷贝） */
+function enqueueWrite(db: DemoDatabase, expectedGen: number): void {
+  const snapshot = clone(db);
+  writeQueue = writeQueue
+    .catch(() => {})
+    .then(async () => {
+      if (expectedGen !== persistGen) return;
+      try {
+        const savedToIdb = await idbSet(DEMO_STORAGE_KEY, snapshot);
+        if (!savedToIdb) {
+          fallbackWriteLocalStorage(snapshot);
+        }
+      } catch {
+        fallbackWriteLocalStorage(snapshot);
+      }
+    });
+}
+
+/** 微任务合并持久化到 IndexedDB（连续批量写入仅触发 1 次全库快照克隆与落盘） */
+function persistDb(db: DemoDatabase): void {
+  memoryDb = db;
+  persistPending = true;
+  if (persistScheduled) return;
+  persistScheduled = true;
+  const scheduledGen = persistGen;
+  queueMicrotask(() => {
+    persistScheduled = false;
+    if (!persistPending || scheduledGen !== persistGen || !memoryDb) return;
+    persistPending = false;
+    enqueueWrite(memoryDb, scheduledGen);
+  });
+}
+
+/** 强制等待所有待合并的浏览器端写入彻底落盘（用于导入收尾及重置前同步） */
+export async function flushDemoDatabase(): Promise<void> {
+  if (persistPending && memoryDb) {
+    persistPending = false;
+    enqueueWrite(memoryDb, persistGen);
+  }
+  await writeQueue;
+}
+
+/** 并发合并读取浏览器端数据库：内存 → IndexedDB → 旧 localStorage 迁移 → 内置种子 */
+async function loadDb(): Promise<DemoDatabase> {
+  if (memoryDb) return memoryDb;
+  if (loadPromise) return loadPromise;
+
+  loadPromise = (async () => {
+    const fromIdb = normalizeDb(await idbGet<Partial<DemoDatabase>>(DEMO_STORAGE_KEY));
+    if (fromIdb) {
+      memoryDb = fromIdb;
+      return memoryDb;
+    }
+
+    const fromLs = readLegacyLocalStorage();
+    if (fromLs) {
+      memoryDb = fromLs;
+      persistDb(fromLs);
+      return memoryDb;
+    }
+
+    memoryDb = createDemoSeedData();
+    persistDb(memoryDb);
+    return memoryDb;
+  })();
+
+  try {
+    return await loadPromise;
+  } finally {
+    loadPromise = null;
+  }
+}
+
+/** 清除浏览器端缓存并恢复为初始 4 首示例曲目（含《多声部对比示例》6 声部） */
+export async function resetDemoDatabase(): Promise<void> {
+  persistGen += 1;
+  persistPending = false;
+  persistScheduled = false;
+  loadPromise = null;
+  const fresh = createDemoSeedData();
+  memoryDb = fresh;
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(DEMO_STORAGE_KEY);
@@ -92,7 +176,9 @@ export function resetDemoDatabase(): void {
   } catch {
     // 忽略存储清理异常
   }
-  writeDb(memoryDb);
+  await idbDelete(DEMO_STORAGE_KEY);
+  enqueueWrite(fresh, persistGen);
+  await writeQueue;
 }
 
 /** 递归收集乐句树中的全部叶子节点（按展示顺序） */
@@ -115,7 +201,7 @@ function createId(prefix: string): string {
 
 export const demoProjectsApi = {
   async list(query: ProjectListQuery = {}): Promise<ProjectListResponse> {
-    const db = readDb();
+    const db = await loadDb();
     const kw = (query.keyword ?? '').trim().toLowerCase();
     const page = Math.max(1, Number(query.page) || 1);
     const size = Math.max(1, Number(query.size) || 10);
@@ -141,7 +227,7 @@ export const demoProjectsApi = {
   },
 
   async getById(id: string): Promise<Project> {
-    const db = readDb();
+    const db = await loadDb();
     const found = db.projects.find((p) => p.id === id);
     if (!found) {
       throw new ApiError('项目不存在', 404);
@@ -150,14 +236,14 @@ export const demoProjectsApi = {
   },
 
   async create(payload: ProjectPayload): Promise<Project> {
-    const db = readDb();
+    const db = await loadDb();
     const today = todayString();
     const project: Project = {
       id: createId('demo'),
       name: payload.name.trim(),
       bpm: Number(payload.bpm) || 120,
       time_signature: payload.time_signature.trim() || '4/4',
-      author: payload.author.trim() || '演示用户',
+      author: payload.author.trim() || '未署名',
       key_signature: payload.key_signature?.trim() || 'C',
       canvas_bg: '',
       create_time: today,
@@ -166,12 +252,12 @@ export const demoProjectsApi = {
     db.projects = [project, ...db.projects];
     db.phrases[project.id] = [];
     db.images[project.id] = [];
-    writeDb(db);
+    persistDb(db);
     return clone(project);
   },
 
   async update(id: string, payload: UpdateProjectPayload): Promise<Project> {
-    const db = readDb();
+    const db = await loadDb();
     const idx = db.projects.findIndex((p) => p.id === id);
     if (idx === -1) {
       throw new ApiError('项目不存在', 404);
@@ -195,12 +281,12 @@ export const demoProjectsApi = {
       update_time: todayString(),
     };
     db.projects[idx] = updated;
-    writeDb(db);
+    persistDb(db);
     return clone(updated);
   },
 
   async remove(id: string): Promise<void> {
-    const db = readDb();
+    const db = await loadDb();
     const leaves = collectLeafNodes(db.phrases[id] ?? []);
     db.projects = db.projects.filter((p) => p.id !== id);
     for (const leaf of leaves) {
@@ -209,13 +295,13 @@ export const demoProjectsApi = {
     }
     delete db.phrases[id];
     delete db.images[id];
-    writeDb(db);
+    persistDb(db);
   },
 };
 
 export const demoEditorApi = {
   async getWorkspace(projectId: string): Promise<ProjectWorkspaceData> {
-    const db = readDb();
+    const db = await loadDb();
     const project = db.projects.find((p) => p.id === projectId);
     if (!project) {
       throw new ApiError('项目不存在', 404);
@@ -241,7 +327,7 @@ export const demoEditorApi = {
   },
 
   async savePhraseTree(projectId: string, tree: PhraseNode[]): Promise<PhraseNode[]> {
-    const db = readDb();
+    const db = await loadDb();
     const prevLeaves = collectLeafNodes(db.phrases[projectId] ?? []);
     const nextLeaves = collectLeafNodes(tree);
     const nextIds = new Set(nextLeaves.map((n) => n.id));
@@ -258,12 +344,12 @@ export const demoEditorApi = {
     if (project) {
       project.update_time = todayString();
     }
-    writeDb(db);
+    persistDb(db);
     return clone(tree);
   },
 
   async getMotifLibrary(projectId: string): Promise<LibraryMotifItem[]> {
-    const db = readDb();
+    const db = await loadDb();
     const leaves = collectLeafNodes(db.phrases[projectId] ?? []);
     const items: LibraryMotifItem[] = [];
     for (const leaf of leaves) {
@@ -280,14 +366,14 @@ export const demoEditorApi = {
   },
 
   async getMotifs(phraseId: string): Promise<Motif[]> {
-    const db = readDb();
+    const db = await loadDb();
     return clone(db.motifs[phraseId] ?? []);
   },
 
   async saveMotifs(phraseId: string, motifs: Motif[]): Promise<Motif[]> {
-    const db = readDb();
+    const db = await loadDb();
     db.motifs[phraseId] = clone(motifs);
-    writeDb(db);
+    persistDb(db);
     return clone(motifs);
   },
 
@@ -295,24 +381,24 @@ export const demoEditorApi = {
     phraseId: string,
     patch: PhraseViewSettings,
   ): Promise<PhraseViewSettings> {
-    const db = readDb();
+    const db = await loadDb();
     const next: PhraseViewSettings = {
       ...(db.phraseSettings[phraseId] ?? {}),
       ...patch,
     };
     db.phraseSettings[phraseId] = next;
-    writeDb(db);
+    persistDb(db);
     return clone(next);
   },
 
   async listImages(projectId: string): Promise<ProjectImageAsset[]> {
-    const db = readDb();
+    const db = await loadDb();
     return clone(db.images[projectId] ?? []);
   },
 
   async uploadImage(projectId: string, dataUrl: string): Promise<ProjectImageAsset> {
-    const db = readDb();
-    const id = `img-${Date.now()}`;
+    const db = await loadDb();
+    const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const asset: ProjectImageAsset = {
       id,
       filename: id,
@@ -320,17 +406,17 @@ export const demoEditorApi = {
     };
     const list = db.images[projectId] ?? [];
     db.images[projectId] = [asset, ...list];
-    writeDb(db);
+    persistDb(db);
     return clone(asset);
   },
 
   async deleteImage(projectId: string, filename: string): Promise<void> {
-    const db = readDb();
+    const db = await loadDb();
     const list = db.images[projectId] ?? [];
     db.images[projectId] = list.filter(
       (item) => item.filename !== filename && item.id !== filename,
     );
-    writeDb(db);
+    persistDb(db);
   },
 };
 
@@ -338,7 +424,7 @@ export const demoAudioApi = {
   async checkEnv(): Promise<AudioEnvStatus> {
     return {
       python: 'demo',
-      pythonVersion: '静态演示环境',
+      pythonVersion: '未连接本地引擎',
       ffmpeg: false,
       ffmpegPath: null,
       torch: false,

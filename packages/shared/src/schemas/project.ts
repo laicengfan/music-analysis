@@ -3,9 +3,7 @@
  * 统一规范曲目创建、局部更新及列表分页搜索的请求参数与返回值结构。
  */
 import { z } from 'zod';
-
-/** 拍号格式正则（例如 4/4、3/4、6/8、12/8） */
-export const TIME_SIGNATURE_REGEX = /^\d{1,2}\/\d{1,2}$/;
+import { TIME_SIGNATURE_REGEX } from '../constants.js';
 
 /** 完整曲目实体 Schema（含曲速、拍号、默认调号、画布背景色与时间戳） */
 export const ProjectSchema = z.object({

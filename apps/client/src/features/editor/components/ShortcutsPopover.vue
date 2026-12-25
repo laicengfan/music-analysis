@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 全局快捷键速查浮层组件（按 ? 键随时开关），按“播放与模式 / 音符编辑 / 选择批量与保存”三组展示。
+ * 全局快捷键速查浮层组件，按“播放与模式 / 音符编辑 / 选择批量与保存”三组展示。
  */
 import { Keyboard } from 'lucide-vue-next';
 
@@ -22,11 +22,6 @@ const emit = defineEmits<{
   >
     <template #content>
       <div class="w-[336px] space-y-3 py-0.5 text-xs">
-        <div class="flex items-center justify-between">
-          <span class="text-[12px] font-semibold text-foreground">快捷键速查</span>
-          <span class="font-mono text-[10.5px] text-muted-foreground">按 ? 随时开关</span>
-        </div>
-
         <!-- 分组 1：播放控制 -->
         <div class="space-y-1.5">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -99,7 +94,7 @@ const emit = defineEmits<{
         </div>
       </div>
     </template>
-    <a-tooltip title="快捷键速查 (?)" placement="bottom">
+    <a-tooltip title="快捷键速查" placement="bottom">
       <a-button size="small" type="text" class="text-muted-foreground">
         <template #icon><Keyboard class="h-3.5 w-3.5" /></template>
         快捷键

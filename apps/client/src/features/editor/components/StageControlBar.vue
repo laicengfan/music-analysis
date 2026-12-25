@@ -43,10 +43,13 @@ function triggerRecord(mode: 'beginning' | 'selection') {
 
 <template>
   <header class="shrink-0 border-b border-border/70 bg-card/95">
-    <div class="grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4">
+    <div class="grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
       <!-- 左侧：项目名称 + 等宽元信息胶囊 + 乐句徽标 -->
-      <div class="flex min-w-0 items-center gap-2.5">
-        <span class="truncate text-sm font-semibold text-foreground">
+      <div class="flex w-full min-w-0 items-center gap-2.5 overflow-hidden">
+        <span
+          class="block min-w-0 max-w-[150px] xl:max-w-[200px] 2xl:max-w-[240px] truncate text-sm font-semibold text-foreground"
+          :title="store.project?.name || ''"
+        >
           {{ store.project?.name }}
         </span>
         <span
