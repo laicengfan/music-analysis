@@ -8,6 +8,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { message } from 'ant-design-vue';
 import {
+  Archive,
   ArrowLeftRight,
   Download,
   FileMusic,
@@ -15,8 +16,10 @@ import {
   Plus,
 } from 'lucide-vue-next';
 import { exportMotifsToMidi } from '@music-analysis/shared';
+import { downloadArchiveFile, exportProjectArchive } from '@/utils/projectArchive';
 import { useEditorStore } from '../stores/editorStore';
 import { useStemSplitStore } from '@/stores/stemSplitStore';
+import { useOnboardingStore } from '@/stores/onboardingStore';
 import type { Project } from '@/types/project';
 import { useStageRecorder } from '../composables/useStageRecorder';
 import { useEditorShortcuts } from '../composables/useEditorShortcuts';
@@ -36,10 +39,12 @@ const route = useRoute();
 const router = useRouter();
 const store = useEditorStore();
 const stemSplitStore = useStemSplitStore();
+const onboardingStore = useOnboardingStore();
 
 const fullscreenOpen = ref(false);
 const shortcutsOpen = ref(false);
 const ioMenuOpen = ref(false);
+const exportingArchive = ref(false);
 const projectList = ref<Project[]>([]);
 const phraseTreeRef = ref<InstanceType<typeof PhraseTreePanel> | null>(null);
 const editorCanvasStageRef = ref<HTMLElement | null>(null);
@@ -89,20 +94,31 @@ const phraseStatsTooltip = computed(() => {
 
 function handleExportMidi() {
   if (!store.activePhraseId || store.motifs.length === 0) return;
-  const title = store.activePhraseTitle || store.project?.name || 'melody';
-  const bytes = exportMotifsToMidi(store.motifs, {
-    name: title,
-    bpm: store.project?.bpm ?? 120,
-    timeSignature: store.project?.time_signature ?? '4/4',
-  });
-  const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: 'audio/midi' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${title}.mid`;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  message.success(`已导出 MIDI：${title}.mid`);
+  try {
+    const rawTitle = store.activePhraseTitle || store.project?.name || 'melody';
+    const safeTitle = rawTitle.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'melody';
+    const bytes = exportMotifsToMidi(store.motifs, {
+      name: rawTitle,
+      bpm: store.project?.bpm ?? 120,
+      timeSignature: store.project?.time_signature ?? '4/4',
+    });
+    const blob = new Blob(
+      [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+      { type: 'audio/midi' },
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeTitle}.mid`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    message.success(`已导出 MIDI：${safeTitle}.mid`);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '导出 MIDI 失败');
+  }
 }
 
 function handleToolMidiImport() {
@@ -121,6 +137,25 @@ function handleToolMidiExport() {
   if (!canExportMidi.value) return;
   ioMenuOpen.value = false;
   handleExportMidi();
+}
+
+async function handleToolArchiveExport() {
+  ioMenuOpen.value = false;
+  if (!store.project?.id || exportingArchive.value) return;
+  if (store.isEditing && store.dirty) {
+    message.warning('当前有未保存的修改，请先点击右上角「保存」后再备份整首曲目');
+    return;
+  }
+  exportingArchive.value = true;
+  try {
+    const archive = await exportProjectArchive(store.project.id);
+    downloadArchiveFile(archive, store.project.name || 'project');
+    message.success(`已导出「${store.project.name}」曲目备份`);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '导出曲目备份失败');
+  } finally {
+    exportingArchive.value = false;
+  }
 }
 
 function goBackToList() {
@@ -168,6 +203,7 @@ watch(
 async function handleSave() {
   try {
     await store.saveCurrentMotifs();
+    onboardingStore.notifySaved();
     message.success('已保存当前乐句分析');
   } catch (err) {
     message.error(err instanceof Error ? err.message : '保存失败');
@@ -248,9 +284,43 @@ function confirmZenDiscardAndExit() {
   fullscreenOpen.value = false;
 }
 
+let zenOpenedByShowcase = false;
+
+watch(
+  () => onboardingStore.showcaseZenRequested,
+  (requested) => {
+    if (requested) {
+      if (!fullscreenOpen.value) {
+        zenOpenedByShowcase = true;
+        openFullscreenStage();
+      }
+    } else if (zenOpenedByShowcase) {
+      zenOpenedByShowcase = false;
+      fullscreenOpen.value = false;
+    }
+  },
+);
+
+watch(
+  () => stemSplitStore.midiImportRequestNonce,
+  (nonce) => {
+    if (nonce > 0) {
+      phraseTreeRef.value?.openMidiImport();
+    }
+  },
+);
+
 watch(zenActive, (active, prev) => {
   stemSplitStore.setZenActive(active);
+  onboardingStore.setZenActive(active);
   if (!active && prev) {
+    // 演示第 4 幕期间用户手动退出全屏舞台时，同步中止演示定时器避免后台继续运行
+    if (zenOpenedByShowcase) {
+      zenOpenedByShowcase = false;
+      if (onboardingStore.showcaseActive && onboardingStore.showcaseZenRequested) {
+        onboardingStore.stopShowcase(false);
+      }
+    }
     zenExitConfirmOpen.value = false;
     zenRecorder.cleanupRecording(false);
     store.stopPlayback();
@@ -276,6 +346,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   stemSplitStore.setZenActive(false);
+  onboardingStore.setZenActive(false);
+  onboardingStore.setShowcaseZenRequested(false);
   store.stopPlayback();
 });
 </script>
@@ -352,7 +424,7 @@ onUnmounted(() => {
             >
               <div class="flex items-center gap-2">
                 <Transition name="fade-fast" mode="out-in">
-                  <div v-if="store.isEditing" key="edit-actions" class="flex items-center gap-2">
+                  <div v-if="store.isEditing" key="edit-actions" data-onboarding="edit-add-btns" class="flex items-center gap-2">
                     <a-button
                       size="small"
                       :disabled="!store.activePhraseId"
@@ -375,14 +447,18 @@ onUnmounted(() => {
                   </span>
                 </Transition>
 
-                <ShortcutsPopover v-model:open="shortcutsOpen" />
+                <span class="inline-flex" data-onboarding="shortcuts-btn">
+                  <ShortcutsPopover v-model:open="shortcutsOpen" />
+                </span>
               </div>
 
               <div class="flex items-center gap-2">
-                <StemSplitStatusButton
-                  :project-id="store.project?.id ?? null"
-                  :disabled="!store.project"
-                />
+                <span class="inline-flex" data-onboarding="stem-split-btn">
+                  <StemSplitStatusButton
+                    :project-id="store.project?.id ?? null"
+                    :disabled="!store.project"
+                  />
+                </span>
                 <a-popover
                   v-model:open="ioMenuOpen"
                   trigger="click"
@@ -409,9 +485,21 @@ onUnmounted(() => {
                         <Download class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <span>导出当前乐句(.mid)</span>
                       </button>
+
+                      <div class="my-1 h-px bg-border/60" />
+
+                      <button
+                        type="button"
+                        :disabled="!store.project"
+                        class="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-foreground"
+                        @click="handleToolArchiveExport"
+                      >
+                        <Archive class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span>备份整首曲目</span>
+                      </button>
                     </div>
                   </template>
-                  <a-button size="small" :disabled="!store.project">
+                  <a-button size="small" data-onboarding="io-btn" :disabled="!store.project">
                     <template #icon><ArrowLeftRight class="h-3.5 w-3.5" /></template>
                     导入导出
                   </a-button>

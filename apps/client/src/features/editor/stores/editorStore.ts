@@ -24,6 +24,7 @@ import {
 } from './slices/editorHelpers';
 import { useMotifEditSlice } from './slices/useMotifEditSlice';
 import { useOverlayAndPlaybackSlice } from './slices/useOverlayAndPlaybackSlice';
+import { useProjectAssetsSlice } from './slices/useProjectAssetsSlice';
 import { useProjectSyncSlice } from './slices/useProjectSyncSlice';
 
 export { createDefaultMotif, createDefaultNote, type OverlayTrack };
@@ -221,15 +222,21 @@ export const useEditorStore = defineStore('editor', () => {
   });
   stopPlaybackBridge = playbackSlice.stopPlayback;
 
-  const projectSyncSlice = useProjectSyncSlice({
+  const projectAssetsSlice = useProjectAssetsSlice({
     project,
     phraseTree,
-    activePhraseId,
     motifs,
     motifLibrary,
     motifLibraryLoading,
     projectImages,
     imageUploading,
+  });
+
+  const projectSyncSlice = useProjectSyncSlice({
+    project,
+    phraseTree,
+    activePhraseId,
+    motifs,
     selectedNoteIds,
     selectedMotifId,
     loading,
@@ -255,6 +262,12 @@ export const useEditorStore = defineStore('editor', () => {
     mainTrackMuted,
     focusedTrackId,
     soloTrackId,
+    resetMotifLibrary: projectAssetsSlice.resetMotifLibrary,
+    ensureMotifLibraryLoaded: projectAssetsSlice.ensureMotifLibraryLoaded,
+    patchMotifLibraryForPhrase: projectAssetsSlice.patchMotifLibraryForPhrase,
+    refreshMotifLibraryIfLoaded: projectAssetsSlice.refreshMotifLibraryIfLoaded,
+    setProjectImages: projectAssetsSlice.setProjectImages,
+    loadProjectImagesFallback: projectAssetsSlice.loadProjectImagesFallback,
     setSuppressDirty: (val) => {
       suppressDirty.value = val;
     },
@@ -323,6 +336,10 @@ export const useEditorStore = defineStore('editor', () => {
     endHistoryBatch,
     ...editSlice,
     ...playbackSlice,
+    ensureMotifLibraryLoaded: projectAssetsSlice.ensureMotifLibraryLoaded,
+    refreshMotifLibraryIfLoaded: projectAssetsSlice.refreshMotifLibraryIfLoaded,
+    uploadProjectImageDataUrl: projectAssetsSlice.uploadProjectImageDataUrl,
+    deleteProjectImage: projectAssetsSlice.deleteProjectImage,
     ...projectSyncSlice,
   };
 });

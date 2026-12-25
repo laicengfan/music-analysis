@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Music Analysis v2 — 本地音频分离与音频转 MIDI 命令行入口。
+Music Analysis — 本地音频分离与音频转 MIDI 命令行入口。
 
 处理流水线：
   原始音频 (.mp3/.wav/.flac)
@@ -258,7 +258,7 @@ def cmd_deharmonize(args: argparse.Namespace) -> int:
 
 def main() -> int:
     """CLI 入口：注册 check / separate / deharmonize / to-midi / drums-to-midi 子命令并分发执行。"""
-    parser = argparse.ArgumentParser(description="Music Analysis v2 Audio Worker")
+    parser = argparse.ArgumentParser(description="Music Analysis Audio Worker")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_check = sub.add_parser("check")

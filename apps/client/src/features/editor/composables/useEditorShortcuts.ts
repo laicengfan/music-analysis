@@ -74,12 +74,6 @@ export function useEditorShortcuts(opts: EditorShortcutsOptions) {
       return;
     }
 
-    if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      opts.shortcutsOpen.value = !opts.shortcutsOpen.value;
-      return;
-    }
-
     if (e.code === 'Space') {
       e.preventDefault();
       if (e.shiftKey) {

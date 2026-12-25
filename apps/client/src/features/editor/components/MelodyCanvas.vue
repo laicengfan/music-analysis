@@ -4,15 +4,16 @@
  * 组装背景窗口化 SVG/WebGL 层、空状态引导、多声部叠加泳道、主轨动机标题胶囊（含双击重命名）、
  * 带 v-memo 的视口裁剪音符球、教学讲解气泡、前景动效 SVG 层、框选矩形与底部停靠缩略图。
  */
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useDark } from '@vueuse/core';
 import { PlusOutlined } from '@ant-design/icons-vue';
-import type { Motif, VoiceRole } from '@music-analysis/shared';
+import type { VoiceRole } from '@music-analysis/shared';
 import { useEditorStore } from '../stores/editorStore';
 import MelodyMinimap from './MelodyMinimap.vue';
 import CanvasBackdropSvg from './canvas/CanvasBackdropSvg.vue';
 import CanvasEmptyState from './canvas/CanvasEmptyState.vue';
 import CanvasForegroundSvg from './canvas/CanvasForegroundSvg.vue';
+import CanvasMotifHeaders from './canvas/CanvasMotifHeaders.vue';
 import CanvasOverlayLanes from './canvas/CanvasOverlayLanes.vue';
 import { MAX_HEIGHT, useCanvasLayout } from './canvas/useCanvasLayout';
 import { useCanvasDrag } from './canvas/useCanvasDrag';
@@ -40,8 +41,6 @@ const canvasContainerRef = ref<HTMLElement | null>(null);
 const minimapCompRef = ref<{ updateScrollLeft?: (sl: number) => void } | null>(null);
 const dragging = ref<DraggingState | null>(null);
 const editingMotifId = ref<string | null>(null);
-const editingMotifName = ref('');
-const motifInputRef = ref<HTMLInputElement[] | null>(null);
 
 const layoutCtx = useCanvasLayout({
   hideGrid: () => props.hideGrid,
@@ -127,26 +126,6 @@ const drag = useCanvasDrag({
   getMotifHeaders: () => layout.value.motifHeaders,
   onResetPlaybackGlide: effects.resetPlaybackGlide,
 });
-
-async function startRenameMotif(motif: Motif) {
-  if (!store.isEditing) return;
-  editingMotifId.value = motif.id;
-  editingMotifName.value = motif.name;
-  await nextTick();
-  motifInputRef.value?.[0]?.focus();
-  motifInputRef.value?.[0]?.select();
-}
-
-function commitRenameMotif(motif: Motif) {
-  if (editingMotifId.value !== motif.id) return;
-  const trimmed = editingMotifName.value.trim();
-  if (trimmed) motif.name = trimmed;
-  editingMotifId.value = null;
-}
-
-function cancelRenameMotif() {
-  editingMotifId.value = null;
-}
 
 const headerIsLight = isLightCanvasBg;
 const activePhraseTitle = computed(() => store.activePhraseTitle || '主声部');
@@ -362,70 +341,15 @@ function handleEmptyAddMotif(role?: VoiceRole) {
         </div>
 
         <!-- 动机分组标题栏 -->
-        <div
-          v-for="hdr in store.minimalMode ? [] : visibleMotifHeaders"
-          :key="`hdr-${hdr.motif.id}`"
-          :class="[
-            'group/hdr absolute flex h-7 items-center gap-2 overflow-hidden rounded-lg px-2.5',
-            store.overlayLayout === 'split' && store.overlayTracks.length > 0 ? 'top-8' : 'top-4',
-            dragging?.type === 'motif' && dragging.moved && dragging.id === hdr.motif.id
-              ? 'z-30 cursor-grabbing shadow-xl ring-2 ring-primary'
-              : dragging?.type === 'motif' && dragging.moved
-                ? 'z-20 opacity-55'
-                : store.isEditing
-                  ? 'z-20 cursor-grab hover:brightness-110'
-                  : 'z-20 cursor-default',
-          ]"
-          :title="store.isEditing ? '双击修改名称 · 左右拖拽调换动机顺序' : hdr.motif.name"
-          :style="{
-            left: `${hdr.x}px`,
-            width: `${hdr.width}px`,
-            ...drag.getMotifMotionStyle(hdr.motif.id, 'color 150ms, opacity 150ms, filter 150ms'),
-            backgroundColor:
-              store.isEditing && store.activeMotif?.id === hdr.motif.id
-                ? `color-mix(in srgb, ${hdr.motif.group_color} 22%, ${headerIsLight ? 'rgba(255,255,255,0.85)' : 'rgba(24,24,27,0.78)'})`
-                : `color-mix(in srgb, ${hdr.motif.group_color} 12%, ${headerIsLight ? 'rgba(255,255,255,0.75)' : 'rgba(24,24,27,0.65)'})`,
-            border:
-              store.isEditing && store.activeMotif?.id === hdr.motif.id
-                ? `1.5px solid ${hdr.motif.group_color}`
-                : headerIsLight
-                  ? '1px solid rgba(15, 23, 42, 0.08)'
-                  : '1px solid rgba(255, 255, 255, 0.10)',
-            boxShadow: headerIsLight
-              ? '0 1px 2px rgba(15, 23, 42, 0.05)'
-              : 'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.18)',
-          }"
-          @pointerdown="drag.onMotifHeaderPointerDown($event, hdr.motif)"
-          @dblclick.stop="startRenameMotif(hdr.motif)"
-          @click.stop
-        >
-          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: hdr.motif.group_color }" />
-          <input
-            v-if="editingMotifId === hdr.motif.id"
-            ref="motifInputRef"
-            v-model="editingMotifName"
-            class="h-5 w-full rounded bg-background/90 px-1.5 text-[12px] font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            @pointerdown.stop
-            @click.stop
-            @blur="commitRenameMotif(hdr.motif)"
-            @keyup.enter="commitRenameMotif(hdr.motif)"
-            @keyup.escape="cancelRenameMotif"
-          />
-          <template v-else>
-            <span class="truncate text-[12.5px] font-medium leading-none tracking-[-0.01em]" :style="{ color: headerTextColor }">
-              {{ hdr.motif.name || '未命名动机' }}
-            </span>
-            <span v-if="hdr.motif.group_name" class="shrink-0 truncate text-[11px] font-normal leading-none opacity-55" :style="{ color: headerTextColor }">
-              · {{ hdr.motif.group_name }}
-            </span>
-            <span
-              v-if="store.showGhostOverlay && store.motifGhosts[hdr.motif.id]"
-              class="ml-auto shrink-0 rounded bg-background/60 px-1.5 py-0.5 text-[9.5px] font-semibold text-primary"
-            >
-              {{ store.motifGhosts[hdr.motif.id].label }}
-            </span>
-          </template>
-        </div>
+        <CanvasMotifHeaders
+          v-model:editing-motif-id="editingMotifId"
+          :visible-motif-headers="visibleMotifHeaders"
+          :dragging="dragging"
+          :header-is-light="headerIsLight"
+          :header-text-color="headerTextColor"
+          :get-motif-motion-style="drag.getMotifMotionStyle"
+          @header-pointer-down="drag.onMotifHeaderPointerDown"
+        />
 
         <!-- 水平拖拽音符时的圆形凹槽占位指示 -->
         <template v-if="dragging?.type === 'note' && dragging.moved && dragging.noteAxis === 'horizontal'">

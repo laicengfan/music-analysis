@@ -1,6 +1,6 @@
 # @music-analysis/client
 
-Music Analysis v2 的 Vue 3 + TypeScript + Vite 前端工作台应用。
+Music Analysis 的 Vue 3 + TypeScript + Vite 前端工作台应用。
 
 所有完整文档已统一收口至仓库根目录：
 

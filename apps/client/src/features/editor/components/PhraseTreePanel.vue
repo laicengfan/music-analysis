@@ -5,10 +5,12 @@
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
-import { FolderPlus, Plus } from 'lucide-vue-next';
+import { FolderPlus } from 'lucide-vue-next';
 import type { PhraseNode } from '@music-analysis/shared';
 import { useEditorStore } from '../stores/editorStore';
 import { editorApi } from '../api/editorApi';
+import { usePhraseTreeDrag } from '../composables/usePhraseTreeDrag';
+import PhraseCreatePopover from './PhraseCreatePopover.vue';
 import PhraseTreeRow from './PhraseTreeRow.vue';
 import type { ImportedMelodyPayload } from './MidiImportModal.vue';
 
@@ -158,6 +160,13 @@ function toggleExpand(id: string) {
   expandedIds.value = next;
 }
 
+function handleSelectCreatedPhrase(phraseId: string, parentCategoryId?: string) {
+  if (parentCategoryId) {
+    expandedIds.value = new Set(expandedIds.value).add(parentCategoryId);
+  }
+  void handleSelectPhrase(phraseId);
+}
+
 function addNode(isCategory: boolean) {
   const next = cloneTree(store.phraseTree);
   const newNode: PhraseNode = {
@@ -274,122 +283,20 @@ async function handleDuplicatePhrase(phraseId: string, targetCategoryId?: string
   }
 }
 
-const dragNode = ref<{ id: string; isCategory: boolean } | null>(null);
-const dropTarget = ref<{ id: string; position: 'before' | 'inside' | 'after' } | null>(null);
-
-function onNodeDragStart(event: DragEvent, node: PhraseNode) {
-  if (!store.isEditing || editingId.value === node.id) {
-    event.preventDefault();
-    return;
-  }
-  dragNode.value = { id: node.id, isCategory: node.is_category };
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', node.id);
-  }
-}
-
-function onNodeDragEnd() {
-  dragNode.value = null;
-  dropTarget.value = null;
-}
-
-function onNodeDragOver(event: DragEvent, target: PhraseNode, isTopLevel: boolean) {
-  if (!dragNode.value || !store.isEditing) return;
-  if (dragNode.value.id === target.id) {
-    dropTarget.value = null;
-    return;
-  }
-  // 段落分类节点仅允许在顶层调整顺序
-  if (dragNode.value.isCategory && !isTopLevel) {
-    dropTarget.value = null;
-    return;
-  }
-
-  event.preventDefault();
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'move';
-  }
-
-  const el = event.currentTarget as HTMLElement | null;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  const relY = event.clientY - rect.top;
-  const ratio = rect.height > 0 ? relY / rect.height : 0.5;
-
-  let position: 'before' | 'inside' | 'after';
-  if (target.is_category && !dragNode.value.isCategory) {
-    if (ratio < 0.25) position = 'before';
-    else if (ratio > 0.75) position = 'after';
-    else position = 'inside';
-  } else {
-    position = ratio < 0.5 ? 'before' : 'after';
-  }
-
-  dropTarget.value = { id: target.id, position };
-}
-
-function onNodeDrop(event: DragEvent, target: PhraseNode) {
-  event.preventDefault();
-  const dragged = dragNode.value;
-  const drop = dropTarget.value;
-  dragNode.value = null;
-  dropTarget.value = null;
-  if (!dragged || !drop || dragged.id === target.id) return;
-
-  const next = cloneTree(store.phraseTree);
-  let extracted: PhraseNode | null = null;
-
-  const removeFromList = (list: PhraseNode[]): PhraseNode[] => {
-    const out: PhraseNode[] = [];
-    for (const item of list) {
-      if (item.id === dragged.id) {
-        extracted = item;
-        continue;
-      }
-      if (item.children?.length) {
-        item.children = removeFromList(item.children);
-      }
-      out.push(item);
-    }
-    return out;
-  };
-
-  const withoutDragged = removeFromList(next);
-  if (!extracted) return;
-
-  const insertIntoList = (list: PhraseNode[]): boolean => {
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      if (item.id === target.id) {
-        if (drop.position === 'inside' && item.is_category && !extracted!.is_category) {
-          item.children = item.children || [];
-          item.children.push(extracted!);
-          expandedIds.value = new Set(expandedIds.value).add(item.id);
-          return true;
-        }
-        const insertIdx = drop.position === 'after' ? i + 1 : i;
-        list.splice(insertIdx, 0, extracted!);
-        return true;
-      }
-      if (item.children?.length && insertIntoList(item.children)) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  if (insertIntoList(withoutDragged)) {
-    void store.savePhraseTree(withoutDragged);
-  }
-}
-
-function getDropClass(nodeId: string): string {
-  if (!dropTarget.value || dropTarget.value.id !== nodeId) return '';
-  if (dropTarget.value.position === 'before') return 'border-t-2 border-primary';
-  if (dropTarget.value.position === 'after') return 'border-b-2 border-primary';
-  return 'ring-2 ring-primary bg-primary/15';
-}
+const {
+  dragNode,
+  onNodeDragStart,
+  onNodeDragEnd,
+  onNodeDragOver,
+  onNodeDrop,
+  getDropClass,
+} = usePhraseTreeDrag({
+  isEditing: () => store.isEditing,
+  isRenamingNode: (nodeId) => editingId.value === nodeId,
+  getPhraseTree: () => store.phraseTree,
+  expandedIds,
+  onSaveTree: (nextTree) => store.savePhraseTree(nextTree),
+});
 </script>
 
 <template>
@@ -399,16 +306,16 @@ function getDropClass(nodeId: string): string {
         乐段
       </span>
       <div
+        data-onboarding="phrase-create-btns"
         :class="[
           'flex items-center gap-0.5 transition-opacity duration-200',
           store.isEditing ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
         ]"
       >
-        <a-tooltip title="新建乐句">
-          <a-button type="text" size="small" :tabindex="store.isEditing ? 0 : -1" @click="addNode(false)">
-            <template #icon><Plus class="inline h-3.5 w-3.5" /></template>
-          </a-button>
-        </a-tooltip>
+        <PhraseCreatePopover
+          @create-blank="addNode(false)"
+          @select-created="handleSelectCreatedPhrase"
+        />
         <a-tooltip title="新建段落分类">
           <a-button type="text" size="small" :tabindex="store.isEditing ? 0 : -1" @click="addNode(true)">
             <template #icon><FolderPlus class="inline h-3.5 w-3.5" /></template>

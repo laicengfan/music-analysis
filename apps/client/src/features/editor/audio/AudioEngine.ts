@@ -136,6 +136,16 @@ class AudioEngine {
   private toneAnalyserConnected = false;
   private toneBridgeConnected = false;
 
+  /** 在用户点击手势内同步解锁 Web Audio 上下文，防止跨路由异步加载后被 Safari/Chrome 静音拦截 */
+  unlockAudio(): void {
+    try {
+      void Tone.start();
+      this.getNativeAudioContext();
+    } catch {
+      // 忽略不支持 Web Audio 的环境（如无头测试）
+    }
+  }
+
   private getNativeAudioContext(): AudioContext {
     if (!this.smplrContext) {
       const toneRaw = Tone.getContext().rawContext;

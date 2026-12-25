@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { tokenizeLyrics } from './lyrics';
+import {
+  canFitMotifGroupName,
+  formatMotifHeaderTooltip,
+  isMotifTitleOverflowing,
+} from './motifHeader';
 import { shouldPauseAutoFollowOnWheel } from '../components/canvas/useCanvasDrag';
 import { sliceRangeByX } from '../components/canvas/useCanvasVirtualization';
 import {
@@ -287,5 +292,25 @@ describe('sliceRangeByX', () => {
 
     // 视口越界时应返回空数组
     expect(sliceRangeByX(items, 90_000, 95_000, 28)).toEqual([]);
+  });
+});
+
+describe('motifHeader helpers', () => {
+  it('hides group subtitle on narrow 2-note motifs so main title stays intact', () => {
+    // 2 音低音模板约 120px 宽：应隐藏副标题避免把「根音走向 A」挤断
+    expect(canFitMotifGroupName(120, '根音走向 A', false)).toBe(false);
+    // 宽动机（220px）下主副标题可同时完整展示
+    expect(canFitMotifGroupName(220, '根音走向 A', false)).toBe(true);
+    // 携带变换徽标时需扣除徽标宽度
+    expect(canFitMotifGroupName(180, '根音走向 A', true)).toBe(false);
+    expect(canFitMotifGroupName(230, '根音走向 A', true)).toBe(true);
+
+    expect(formatMotifHeaderTooltip('根音走向 A', '低音铺底')).toBe('根音走向 A · 低音铺底');
+    expect(formatMotifHeaderTooltip('根音走向 A', '')).toBe('根音走向 A');
+
+    // 同步估算主标题溢出（消除无副标题窄动机首次悬停 Tooltip 竞态）
+    expect(isMotifTitleOverflowing(100, '非常长的动机标题名称', false)).toBe(true);
+    expect(isMotifTitleOverflowing(220, '根音走向 A', false)).toBe(false);
+    expect(isMotifTitleOverflowing(140, '根音走向 A', true)).toBe(true);
   });
 });

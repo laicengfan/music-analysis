@@ -13,10 +13,10 @@ import {
 } from '@/features/editor/api/audioApi';
 
 /** 默认使用的主唱/和声分离模型文件名 */
-export const DEFAULT_KARAOKE_MODEL =
+const DEFAULT_KARAOKE_MODEL =
   'mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt';
 
-export type StemTaskStatus = 'idle' | 'running' | 'completed' | 'failed';
+type StemTaskStatus = 'idle' | 'running' | 'completed' | 'failed';
 
 export const useStemSplitStore = defineStore('stemSplit', () => {
   const modalOpen = ref(false);
@@ -31,6 +31,7 @@ export const useStemSplitStore = defineStore('stemSplit', () => {
   const mixingInstrumental = ref(false);
   const job = ref<AudioSeparationJob | null>(null);
   const unreadOutcome = ref<'completed' | 'failed' | null>(null);
+  const midiImportRequestNonce = ref(0);
 
   // 三组轮询定时器及其代数取消令牌（stop 时自增使在途请求失效）
   let sepPollTimer: number | null = null;
@@ -406,6 +407,12 @@ export const useStemSplitStore = defineStore('stemSplit', () => {
     }
   }
 
+  /** 关闭分轨弹窗并通知编辑器直接打开纯前端 MIDI 导入弹窗 */
+  function requestOpenMidiImport() {
+    modalOpen.value = false;
+    midiImportRequestNonce.value += 1;
+  }
+
   /** 停止全部轮询并清空当前任务视图 */
   function resetJob() {
     stopAllPolling();
@@ -421,11 +428,10 @@ export const useStemSplitStore = defineStore('stemSplit', () => {
     uploading,
     mixingInstrumental,
     job,
-    unreadOutcome,
+    midiImportRequestNonce,
     isSeparating,
     isDeharmonizing,
     isDrumTranscribing,
-    isRunning,
     activePercent,
     activePhaseLabel,
     activeStatusMessage,
@@ -439,6 +445,7 @@ export const useStemSplitStore = defineStore('stemSplit', () => {
     startDeharmonize,
     startDrumTranscribe,
     mixInstrumental,
+    requestOpenMidiImport,
     resetJob,
   };
 });

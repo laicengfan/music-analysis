@@ -383,7 +383,7 @@ const someOverlaySelected = computed(
           </div>
         </template>
         <a-tooltip title="添加声部">
-          <a-button size="small" type="primary" ghost :disabled="disabled" aria-label="添加声部">
+          <a-button size="small" type="primary" ghost data-onboarding="overlay-add-btn" :disabled="disabled" aria-label="添加声部">
             <template #icon><PlusOutlined /></template>
           </a-button>
         </a-tooltip>
@@ -461,7 +461,7 @@ const someOverlaySelected = computed(
           </div>
         </template>
         <a-tooltip title="声部显示设置">
-          <a-button size="small" :disabled="disabled" aria-label="声部显示设置">
+          <a-button size="small" data-onboarding="overlay-layout-btn" :disabled="disabled" aria-label="声部显示设置">
             <template #icon><SettingOutlined /></template>
           </a-button>
         </a-tooltip>

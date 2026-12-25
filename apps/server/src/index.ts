@@ -5,5 +5,5 @@ import { app } from './app.js';
 const port = Number(process.env.PORT || 8080);
 
 serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`Music Analysis v2 Hono server listening on http://localhost:${info.port}`);
+  console.log(`Music Analysis Hono server listening on http://localhost:${info.port}`);
 });

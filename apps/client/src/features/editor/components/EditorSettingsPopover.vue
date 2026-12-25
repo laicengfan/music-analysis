@@ -531,7 +531,7 @@ function resetDefaults() {
     </template>
 
     <a-tooltip :title="tooltipTitle || undefined" placement="bottomRight">
-      <span class="inline-flex">
+      <span class="inline-flex" data-onboarding="settings-btn">
         <a-button size="small" :disabled="isButtonDisabled">
           <template #icon><Eye class="h-3.5 w-3.5" /></template>
           显示设置

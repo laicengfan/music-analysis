@@ -370,7 +370,7 @@ function midiNumToName(m: number): string {
 
         <div
           v-if="midiVoiceRole === 'drums'"
-          class="space-y-1.5 rounded-lg border border-orange-500/30 bg-orange-500/8 px-3 py-2 text-[11.5px] text-foreground/90"
+          class="space-y-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-[11.5px] text-foreground/90"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span>🥁 保留同拍多鼓件 · 自动映射 <strong>咚</strong>(底鼓) / <strong>哒</strong>(军鼓) / <strong>次</strong>(踩镲) / <strong>哐</strong>(吊镲) / <strong>通</strong>(桶鼓)</span>
@@ -411,7 +411,7 @@ function midiNumToName(m: number): string {
             <button
               v-if="midiNotationMode === 'movable' && midiDetectedKey !== midiKeySignature"
               type="button"
-              class="cursor-pointer rounded border-0 bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary outline-none transition-colors hover:bg-primary/20"
+              class="cursor-pointer rounded border-0 bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary outline-none transition-colors hover:bg-primary/20"
               @click="midiKeySignature = midiDetectedKey"
             >
               改用识别调 1={{ midiDetectedKey }}

@@ -7,17 +7,29 @@ import { useRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import type { TableColumnsType } from 'ant-design-vue';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
-  Clock,
+  Download,
   Gauge,
   Pencil,
   Plus,
-  RefreshCw,
   Trash2,
+  Upload,
   User,
 } from 'lucide-vue-next';
 import { useProjectStore } from '@/stores/project';
 import { IS_DEMO_MODE, resetDemoDatabase } from '@/demo/demoBackend';
+import {
+  downloadArchiveFile,
+  exportProjectArchive,
+  exportWorkspaceArchive,
+  importArchive,
+  parseArchiveFileText,
+} from '@/utils/projectArchive';
+import {
+  applyProjectTemplate,
+  type ProjectTemplateId,
+} from '@/utils/projectTemplates';
 import {
   prefetchProject,
   transitionProjectId,
@@ -28,13 +40,88 @@ import AppHeader from '@/components/layout/AppHeader.vue';
 
 const router = useRouter();
 const projectStore = useProjectStore();
+const ioMenuOpen = ref(false);
+const archiveInputRef = ref<HTMLInputElement | null>(null);
+const archiveBusy = ref(false);
+const exportingProjectId = ref<string | null>(null);
+const MAX_ARCHIVE_FILE_BYTES = 50 * 1024 * 1024;
 let hoverPrefetchTimer: number | null = null;
 
-/** 静态演示模式：将浏览器本地演示库恢复到初始 3 首示例曲目 */
+/** 恢复内置的初始示例曲目 */
 async function handleResetDemoData() {
-  resetDemoDatabase();
+  await resetDemoDatabase();
   await projectStore.fetchProjects();
-  message.success('已重置为初始演示数据');
+  message.success('已恢复默认曲目');
+}
+
+function triggerImportArchive() {
+  ioMenuOpen.value = false;
+  archiveInputRef.value?.click();
+}
+
+async function handleArchiveFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size === 0) {
+    message.error('选中的备份文件为空');
+    return;
+  }
+  if (file.size > MAX_ARCHIVE_FILE_BYTES) {
+    message.error('备份文件过大（超过 50MB），请确认文件是否正确');
+    return;
+  }
+  archiveBusy.value = true;
+  try {
+    const text = await file.text();
+    const archive = parseArchiveFileText(text);
+    const created = await importArchive(archive);
+    // 重置搜索与分页回到首页顶部，确保刚导入的曲目立即可见
+    projectStore.keyword = '';
+    projectStore.page = 1;
+    await projectStore.fetchProjects();
+    message.success(`已导入 ${created.length} 首曲目`);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '导入曲目备份失败');
+  } finally {
+    archiveBusy.value = false;
+  }
+}
+
+async function handleExportSingleProject(project: Project) {
+  if (exportingProjectId.value === project.id) return;
+  exportingProjectId.value = project.id;
+  try {
+    const archive = await exportProjectArchive(project.id);
+    downloadArchiveFile(archive, project.name);
+    message.success(`已导出「${project.name}」曲目备份`);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '导出曲目备份失败');
+  } finally {
+    if (exportingProjectId.value === project.id) {
+      exportingProjectId.value = null;
+    }
+  }
+}
+
+async function handleExportAllProjects() {
+  ioMenuOpen.value = false;
+  archiveBusy.value = true;
+  try {
+    const archive = await exportWorkspaceArchive();
+    if (archive.items.length === 0) {
+      message.info('当前曲库为空，没有可备份的曲目');
+      return;
+    }
+    const dateTag = new Date().toISOString().slice(0, 10);
+    downloadArchiveFile(archive, `melody-studio-backup-${dateTag}`);
+    message.success(`已备份全部 ${archive.items.length} 首曲目`);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '备份全部曲库失败');
+  } finally {
+    archiveBusy.value = false;
+  }
 }
 
 function customRow(record: Project) {
@@ -82,9 +169,9 @@ const columns: TableColumnsType<Project> = [
   { title: '拍号', dataIndex: 'time_signature', key: 'time_signature', width: 80 },
   { title: '调性', dataIndex: 'key_signature', key: 'key_signature', width: 80 },
   { title: '作者', dataIndex: 'author', key: 'author', width: 180, ellipsis: true },
-  { title: '创建时间', dataIndex: 'create_time', key: 'create_time', width: 120 },
-  { title: '更新时间', dataIndex: 'update_time', key: 'update_time', width: 120 },
-  { title: '操作', key: 'action', align: 'right', width: 100 },
+  { title: '创建时间', dataIndex: 'create_time', key: 'create_time', width: 124 },
+  { title: '更新时间', dataIndex: 'update_time', key: 'update_time', width: 124 },
+  { title: '操作', key: 'action', align: 'right', width: 132 },
 ];
 
 onMounted(() => {
@@ -108,7 +195,11 @@ function openEditDialog(project: Project) {
   formOpen.value = true;
 }
 
-async function handleFormSubmit(payload: ProjectPayload, editingId?: string) {
+async function handleFormSubmit(
+  payload: ProjectPayload,
+  editingId?: string,
+  templateId?: ProjectTemplateId,
+) {
   try {
     if (editingId) {
       await projectStore.updateProject(editingId, payload);
@@ -116,6 +207,9 @@ async function handleFormSubmit(payload: ProjectPayload, editingId?: string) {
       formOpen.value = false;
     } else {
       const created = await projectStore.createProject(payload);
+      if (created?.id && templateId && templateId !== 'blank') {
+        await applyProjectTemplate(created.id, templateId);
+      }
       message.success(`已创建「${payload.name}」`);
       formOpen.value = false;
       if (created?.id) {
@@ -158,13 +252,60 @@ function goToDetail(project: Pick<Project, 'id'>) {
       </div>
 
       <div class="flex items-center gap-2.5">
-        <a-button :loading="projectStore.loading" @click="projectStore.fetchProjects()">
-          <template #icon>
-            <RefreshCw class="inline h-3.5 w-3.5" />
+        <input
+          ref="archiveInputRef"
+          type="file"
+          accept=".json,application/json"
+          class="hidden"
+          @change="handleArchiveFileSelected"
+        />
+
+        <a-popover
+          v-model:open="ioMenuOpen"
+          trigger="click"
+          placement="bottomRight"
+          :overlay-inner-style="{ padding: '6px' }"
+        >
+          <template #content>
+            <div class="w-48 space-y-0.5 text-xs">
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent hover:text-primary"
+                @click="triggerImportArchive"
+              >
+                <Upload class="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>导入曲目备份</span>
+              </button>
+              <button
+                type="button"
+                :disabled="projectStore.total === 0"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                @click="handleExportAllProjects"
+              >
+                <Download class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span>备份全部曲库</span>
+              </button>
+            </div>
           </template>
-          刷新
-        </a-button>
-        <a-button type="primary" @click="openCreateDialog">
+          <a-button data-onboarding="home-io-btn" :loading="archiveBusy">
+            <template #icon>
+              <ArrowLeftRight class="inline h-3.5 w-3.5" />
+            </template>
+            导入导出
+          </a-button>
+        </a-popover>
+
+        <a-popconfirm
+          v-if="IS_DEMO_MODE"
+          title="恢复默认曲目"
+          description="恢复内置的初始示例曲目？当前浏览器中的改动将被覆盖。"
+          ok-text="恢复"
+          cancel-text="取消"
+          @confirm="handleResetDemoData"
+        >
+          <a-button>恢复默认</a-button>
+        </a-popconfirm>
+        <a-button type="primary" data-onboarding="create-project-btn" @click="openCreateDialog">
           <template #icon>
             <Plus class="inline h-4 w-4" />
           </template>
@@ -172,19 +313,6 @@ function goToDetail(project: Pick<Project, 'id'>) {
         </a-button>
       </div>
     </div>
-
-    <!-- 静态演示模式提示条 -->
-    <a-alert
-      v-if="IS_DEMO_MODE"
-      type="info"
-      show-icon
-      message="当前为在线静态演示版：可直接体验 12 种播放动效（含 Apple 液态玻璃）、多乐器音频回放、多声部叠加对比、禅意舞台与 MIDI 导入导出，所有编辑改动自动保存在本地浏览器。"
-      class="mb-4"
-    >
-      <template #action>
-        <a-button size="small" @click="handleResetDemoData">重置演示数据</a-button>
-      </template>
-    </a-alert>
 
     <!-- 错误提示条 -->
     <a-alert
@@ -200,6 +328,7 @@ function goToDetail(project: Pick<Project, 'id'>) {
     </a-alert>
 
     <!-- 项目数据表格 -->
+    <div data-onboarding="project-table">
     <a-table
       :columns="columns"
       :data-source="projectStore.projects"
@@ -281,18 +410,28 @@ function goToDetail(project: Pick<Project, 'id'>) {
         </template>
 
         <template v-else-if="column.key === 'create_time'">
-          <span class="font-mono text-xs text-muted-foreground">{{ record.create_time }}</span>
+          <span class="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">{{ record.create_time }}</span>
         </template>
 
         <template v-else-if="column.key === 'update_time'">
-          <span class="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
-            <Clock class="h-3 w-3 opacity-70" />
-            {{ record.update_time }}
-          </span>
+          <span class="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">{{ record.update_time }}</span>
         </template>
 
         <template v-else-if="column.key === 'action'">
           <div data-row-action class="inline-flex items-center gap-1" @click.stop>
+            <a-tooltip title="导出曲目备份">
+              <a-button
+                type="text"
+                size="small"
+                :loading="exportingProjectId === record.id"
+                @click="handleExportSingleProject(record)"
+              >
+                <template #icon>
+                  <Download class="inline h-3.5 w-3.5 text-muted-foreground" />
+                </template>
+              </a-button>
+            </a-tooltip>
+
             <a-tooltip title="编辑曲目">
               <a-button type="text" size="small" @click="openEditDialog(record)">
                 <template #icon>
@@ -321,6 +460,7 @@ function goToDetail(project: Pick<Project, 'id'>) {
         </template>
       </template>
     </a-table>
+    </div>
 
     <div v-if="projectStore.total > 0" class="mt-4 flex justify-end">
       <a-pagination

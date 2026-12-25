@@ -1,6 +1,6 @@
-# Music Analysis v2 · 系统架构与技术详设文档
+# Music Analysis v1.1 · 系统架构与技术详设文档
 
-本文档描述 **Music Analysis v2 当前最终态（v0.10.0）** 的完整系统架构、分层边界、核心数据模型、60fps 混合渲染管线、音频与录屏链路、后端缓存与持久化机制、本地 AI 音频流水线以及完整 API 契约。
+本文档描述 **Music Analysis 当前最终态（v1.1）** 的完整系统架构、分层边界、核心数据模型、60fps 混合渲染管线、音频与录屏链路、后端缓存与持久化机制、纯前端静态演示运行时、本地 AI 音频流水线以及完整 API 契约。
 
 ---
 
@@ -12,7 +12,7 @@
 flowchart TB
     subgraph Client["前端应用 @music-analysis/client (Vue 3 + Pinia + Vite)"]
         Router["Vue Router 懒加载 + View Transitions"]
-        Stores["Pinia 状态层<br/>projectStore / stemSplitStore / editorStore (3 Slices)"]
+        Stores["Pinia 状态层<br/>projectStore / onboardingStore / stemSplitStore / editorStore (4 Slices)"]
         Canvas["60fps 混合画布引擎<br/>纯 TS 布局 + 二分视口裁剪 + SVG 窗口化 + WebGL 液态玻璃"]
         AudioRec["音频与录屏引擎<br/>Tone.js + Smplr LRU + NativeDrumSynth + Region Capture"]
     end
@@ -102,9 +102,10 @@ erDiagram
 - **结果**：首页冷启动完全不加载 `vendor-audio`（Tone.js + Smplr）与 `vendor-midi`（@tonejs/midi + midi-file）；重型弹窗（`StemSplitModal`、`MidiImportModal` 等）通过 `defineAsyncComponent` 按需挂载。
 
 ### 3.2 Pinia 领域切片状态架构
-核心 `useEditorStore`（[editorStore.ts](../apps/client/src/features/editor/stores/editorStore.ts)）将状态与业务逻辑拆解为 3 个内聚 Slice 与 1 个公共工具模块：
+核心 `useEditorStore`（[editorStore.ts](../apps/client/src/features/editor/stores/editorStore.ts)）将状态与业务逻辑拆解为 **4 个内聚 Slice** 与 1 个公共工具模块，首页另设 `onboardingStore` 管理 15 秒实时演示与 8 步新手引导状态：
 
-- **`useProjectSyncSlice.ts`**：曲目/工作区加载（带 `loadProjectGen` / `selectPhraseGen` 防乱序）、`phraseMotifsCache` 内存缓存、进入编辑态按需懒加载 `motifLibrary`（`shallowRef` 跳过 400+ 只读动机的深层 Proxy 包装）、编辑态快照与回滚、乐句树保存与级联清理、视图设置持久化。
+- **`useProjectSyncSlice.ts`**：曲目/工作区加载（带 `loadProjectGen` / `selectPhraseGen` 防乱序）、`phraseMotifsCache` 内存缓存、编辑态快照与回滚、乐句树保存与级联清理、视图设置持久化（含 `savePhraseSettings()`）。
+- **`useProjectAssetsSlice.ts`**：独立承载曲目图片头像资产上传/删除管理与编辑态按需懒加载 `motifLibrary`（`shallowRef` 跳过 400+ 只读动机的深层 Proxy 包装）。
 - **`useMotifEditSlice.ts`**：单音/动机增删改、批量操作、移调/倒影/逆行/时值缩放、幽灵对比层管理、`repackMotifFactTimings` / `retimeMotifFromSymbolicDurations` 事实层时间戳同步。
 - **`useOverlayAndPlaybackSlice.ts`**：多声部叠加轨管理（带双击去重与切乐句中止守卫）、静音/独奏/聚焦混音状态、播放会话代数 `playbackGeneration` 控制、以及 **零 Vue 响应式播放节拍总线 `onPlaybackBeat`**。
 - **零开销编辑态脏检查与撤销栈**：
@@ -145,6 +146,13 @@ flowchart LR
   - 调用 `getDisplayMedia({ preferCurrentTab: true })` + `CropTarget.fromElement()` 将捕获区域精确裁剪至画布舞台，并将舞台尺寸对齐偶数像素以兼容 H.264 编码器；
   - 若共享流无音轨，自动混入 `audioEngine.getExportAudioStream()`；
   - 自动执行 `450ms` 开场静帧缓冲 → 播放 → 播毕 `950ms` 尾缓冲 → 自动停止并下载 `.mp4` / `.webm`。
+
+### 3.5 纯前端静态演示运行时（IndexedDB + 曲目备份协议）
+当使用 `VITE_DEMO_MODE=true` 构建时（如 GitHub Pages 部署），API 层无感切换至内存 + 浏览器持久化运行时：
+- **存储引擎（`demo/demoIndexedDb.ts` + `demo/demoBackend.ts`）**：优先写入浏览器 IndexedDB（`music_analysis_studio_db` v1），高频修改通过微任务合并防抖写盘；`idbSet`/`idbDelete` 严格等待事务 `tx.oncomplete` 提交后才返回，并暴露 `flushDemoDatabase()` 供关键节点与测试显式刷盘。
+- **内置精选示例（`demo/demoSeed.ts` + `demo/demoMultiVoiceSeed.ts`）**：预置 4 首曲目，含 6 声部《多声部对比示例》（作者：来蹭饭，纯色音符球）、《Merry Christmas Mr. Lawrence》（乐句 A1 旋律，80 BPM，4/4，C 大调）、《秋日小调叙事曲》与《星光大调练习曲》。
+- **跨设备备份与迁移（`utils/projectArchive.ts`）**：支持单曲与全库紧凑 JSON 备份（导出时自动将本地 `/api/uploads/...` 等非 `data:` 头像转为内嵌 DataURL 并同步替换引用，实现本地/静态双模式跨电脑互导）；导入执行严格 Schema 校验与 50MB 体积拦截，按合并策略重映射全部内部 ID（不覆盖现有曲目），单曲导入异常自动原子回滚。
+- **两级模板引擎（`utils/projectTemplates.ts`）**：首页 4 种初始乐谱模板与工作台乐句拍号自适应示例模板统一复用同一套拍号生成逻辑，支持 `4/4`、`3/4`、`2/4`、`6/8`、`12/8` 及自定义拍号。
 
 ---
 
@@ -243,6 +251,7 @@ flowchart LR
 
 ```text
 packages/shared/src/
+├── constants.ts                        # 零外部依赖共享基础常量（供首页 tree-shake 剥离重包）
 ├── schemas/{project,music}.ts          # 前后端共享 Zod Schema 与类型
 └── music/{theory,drums,midi}.ts        # 乐理时间轴、5 鼓件映射、MIDI 编解码与自动判调
 
@@ -266,18 +275,22 @@ apps/client/src/
 ├── main.ts / router/index.ts           # 应用入口、按需组件注册与路由懒加载/视图过渡
 ├── assets/{main,play-effects}.css      # 主题变量/基础样式 与 12 套播放动效样式分离
 ├── api/{http,projects}.ts              # 超时控制 Fetch 封装与曲目 API
-├── stores/{project,stemSplitStore}.ts  # 曲目列表与全局分轨后台任务 Store
-├── views/projects/                     # 曲目库首页与表单弹窗
-└── features/editor/
-    ├── audio/{AudioEngine,drumSynth}.ts # Tone.js/Smplr 多轨引擎与原生鼓合成器
-    ├── stores/{editorStore,projectPrefetch}.ts & slices/ # 编辑器 3 领域切片与悬停预取
-    ├── composables/{useStageRecorder,useEditorShortcuts}.ts # 60fps 录屏与全局快捷键
-    ├── utils/{playEffectsEngine,paradigmEffectsEngine,shaderFieldRenderer,liquidGlassShaders,lyrics,noteImage}.ts # 动效物理引擎、WebGL 着色器与工具
-    ├── views/MusicEditorView.vue       # 工作台主页面与禅模式编排
-    └── components/
-        ├── MelodyCanvas.vue / MelodyMinimap.vue # 主画布与底部缩略图
-        ├── canvas/                     # 画布子模块（纯布局、视口裁剪、镜头跟随、拖拽/框选、空态、叠加泳道、SVG 层、动效步进器）
-        ├── TransportCapsule.vue / StageControlBar.vue / EditorSettingsPopover.vue # 播控与动效设置
-        ├── PhraseTreePanel.vue / MotifLibraryPanel.vue / VoiceOverlayBar.vue # 乐句树、动机库与多声部对比栏
-        └── InspectorPanel.vue / StemSplitModal.vue / MidiImportModal.vue # 属性检查器与导入/分轨弹窗
+├── demo/{demoBackend,demoIndexedDb,demoSeed,demoMultiVoiceSeed}.ts # 纯前端静态演示运行时（IndexedDB + 4 首精选示例）
+├── utils/{projectArchive,projectTemplates}.ts # 单曲/全库紧凑备份导入导出与两级初始乐谱/拍号自适应模板
+├── stores/{project,stemSplitStore,onboardingStore}.ts # 曲目列表、全局分轨后台任务与新手引导状态 Store
+├── views/projects/                     # 曲目库首页与表单弹窗（含 4 张初始乐谱模板卡片）
+└── features/
+    ├── onboarding/                     # 首次体验：15 秒实时演示、8 步引导（OnboardingGuide / onboardingSteps）及聚焦/自动推进 composables
+    └── editor/
+        ├── audio/{AudioEngine,drumSynth}.ts # Tone.js/Smplr 多轨引擎与原生鼓合成器
+        ├── stores/{editorStore,projectPrefetch}.ts & slices/ # 编辑器 4 领域切片（含 useProjectAssetsSlice）与悬停预取
+        ├── composables/{useStageRecorder,useEditorShortcuts,usePhraseTreeDrag}.ts # 60fps 录屏、全局快捷键与乐句树拖拽
+        ├── utils/{playEffectsEngine,paradigmEffectsEngine,shaderFieldRenderer,liquidGlassShaders,lyrics,noteImage,motifHeader}.ts # 动效物理引擎、WebGL 着色器、标题溢出判断与工具
+        ├── views/MusicEditorView.vue   # 工作台主页面与禅模式编排
+        └── components/
+            ├── MelodyCanvas.vue / MelodyMinimap.vue # 主画布与底部缩略图
+            ├── canvas/                 # 画布子模块（纯布局、视口裁剪、镜头跟随、拖拽/框选、空态、叠加泳道、动机标题栏 CanvasMotifHeaders、SVG 层、动效步进器）
+            ├── TransportCapsule.vue / StageControlBar.vue / EditorSettingsPopover.vue # 播控与动效设置
+            ├── PhraseTreePanel.vue / PhraseCreatePopover.vue / MotifLibraryPanel.vue / VoiceOverlayBar.vue # 乐句树、拍号自适应新建菜单、动机库与多声部对比栏
+            └── InspectorPanel.vue / StemSplitModal.vue / MidiImportModal.vue # 属性检查器与导入/分轨弹窗
 ```
