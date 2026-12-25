@@ -4,11 +4,12 @@
  * 并平滑迁移旧版 localStorage 数据；在无存储环境下自动降级为内存态。
  * 完整模拟曲目管理、乐句树、动机分片、视图设置与音符头像接口。
  */
-import type {
-  Motif,
-  PhraseNode,
-  PhraseViewSettings,
-  Project,
+import {
+  scaleMotifsFactTimings,
+  type Motif,
+  type PhraseNode,
+  type PhraseViewSettings,
+  type Project,
 } from '@music-analysis/shared';
 import { ApiError } from '@/api/http';
 import type {
@@ -256,7 +257,11 @@ export const demoProjectsApi = {
     return clone(project);
   },
 
-  async update(id: string, payload: UpdateProjectPayload): Promise<Project> {
+  async update(
+    id: string,
+    payload: UpdateProjectPayload,
+    opts?: { scaleFactTimings?: boolean },
+  ): Promise<Project> {
     const db = await loadDb();
     const idx = db.projects.findIndex((p) => p.id === id);
     if (idx === -1) {
@@ -281,6 +286,24 @@ export const demoProjectsApi = {
       update_time: todayString(),
     };
     db.projects[idx] = updated;
+    if (
+      payload.bpm !== undefined &&
+      current.bpm > 0 &&
+      updated.bpm > 0 &&
+      updated.bpm !== current.bpm &&
+      opts?.scaleFactTimings !== false
+    ) {
+      const factor = current.bpm / updated.bpm;
+      const leaves = collectLeafNodes(db.phrases[id] ?? []);
+      for (const leaf of leaves) {
+        const list = db.motifs[leaf.id];
+        if (!list) continue;
+        const { motifs: scaled, changed } = scaleMotifsFactTimings(list, factor);
+        if (changed) {
+          db.motifs[leaf.id] = scaled;
+        }
+      }
+    }
     persistDb(db);
     return clone(updated);
   },

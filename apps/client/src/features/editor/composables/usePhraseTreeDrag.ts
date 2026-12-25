@@ -6,7 +6,6 @@ import { ref, type Ref } from 'vue';
 import type { PhraseNode } from '@music-analysis/shared';
 
 interface UsePhraseTreeDragOptions {
-  isEditing: () => boolean;
   isRenamingNode: (nodeId: string) => boolean;
   getPhraseTree: () => PhraseNode[];
   expandedIds: Ref<Set<string>>;
@@ -22,7 +21,7 @@ export function usePhraseTreeDrag(opts: UsePhraseTreeDragOptions) {
   const dropTarget = ref<{ id: string; position: 'before' | 'inside' | 'after' } | null>(null);
 
   function onNodeDragStart(event: DragEvent, node: PhraseNode) {
-    if (!opts.isEditing() || opts.isRenamingNode(node.id)) {
+    if (opts.isRenamingNode(node.id)) {
       event.preventDefault();
       return;
     }
@@ -39,7 +38,7 @@ export function usePhraseTreeDrag(opts: UsePhraseTreeDragOptions) {
   }
 
   function onNodeDragOver(event: DragEvent, target: PhraseNode, isTopLevel: boolean) {
-    if (!dragNode.value || !opts.isEditing()) return;
+    if (!dragNode.value) return;
     if (dragNode.value.id === target.id) {
       dropTarget.value = null;
       return;

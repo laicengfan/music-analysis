@@ -76,7 +76,8 @@ async function handleMidiImported(payload: ImportedMelodyPayload) {
     if (payload.timeSignature) metaPatch.time_signature = payload.timeSignature;
   }
   if (Object.keys(metaPatch).length > 0) {
-    await store.updateProjectMeta(metaPatch);
+    // 导入 MIDI 时仅同步元信息对齐新导入轨道，不误拉伸已有乐句的事实层秒数
+    await store.updateProjectMeta(metaPatch, { scaleFactTimings: false });
   }
   if (payload.notationMode && payload.keySignature) {
     await store.savePhraseNotationSettings(
@@ -86,7 +87,7 @@ async function handleMidiImported(payload: ImportedMelodyPayload) {
       payload.voiceRole,
     );
   }
-  await store.savePhraseTree(next, { forcePersist: true });
+  await store.savePhraseTree(next);
   midiImportOpen.value = false;
   await store.selectPhrase(newNode.id);
   // MIDI 导入落盘后自动进入干净编辑态，并将撤销基准锚定到新导入的乐句
@@ -167,7 +168,7 @@ function handleSelectCreatedPhrase(phraseId: string, parentCategoryId?: string) 
   void handleSelectPhrase(phraseId);
 }
 
-function addNode(isCategory: boolean) {
+async function addNode(isCategory: boolean) {
   const next = cloneTree(store.phraseTree);
   const newNode: PhraseNode = {
     id: `${isCategory ? 'cat' : 'phr'}-${Math.random().toString(36).slice(2, 8)}`,
@@ -178,23 +179,26 @@ function addNode(isCategory: boolean) {
 
   if (!isCategory && next.length > 0 && next[0].is_category) {
     next[0].children.push(newNode);
-    expandedIds.value.add(next[0].id);
+    expandedIds.value = new Set(expandedIds.value).add(next[0].id);
   } else {
     next.push(newNode);
   }
 
-  store.savePhraseTree(next);
-  if (!isCategory) {
-    void handleSelectPhrase(newNode.id);
+  try {
+    await store.savePhraseTree(next);
+    if (!isCategory) {
+      void handleSelectPhrase(newNode.id);
+    }
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '新建失败');
   }
 }
 
 function startRename(nodeId: string) {
-  if (!store.isEditing) return;
   editingId.value = nodeId;
 }
 
-function commitRename(nodeId: string, rawTitle: string) {
+async function commitRename(nodeId: string, rawTitle: string) {
   const trimmed = rawTitle.trim();
   editingId.value = null;
   if (!trimmed) return;
@@ -207,7 +211,11 @@ function commitRename(nodeId: string, rawTitle: string) {
     }
   };
   renameIn(next);
-  store.savePhraseTree(next);
+  try {
+    await store.savePhraseTree(next);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '重命名失败');
+  }
 }
 
 function collectLeafIds(nodes: PhraseNode[]): string[] {
@@ -219,7 +227,23 @@ function collectLeafIds(nodes: PhraseNode[]): string[] {
   return ids;
 }
 
-function deleteNode(nodeId: string) {
+function findNodeById(nodes: PhraseNode[], id: string): PhraseNode | null {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    if (n.children?.length) {
+      const found = findNodeById(n.children, id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+async function deleteNode(nodeId: string) {
+  if (editingId.value === nodeId) {
+    editingId.value = null;
+  }
+  const target = findNodeById(store.phraseTree, nodeId);
+  const deletedIsCategory = Boolean(target?.is_category);
   const prevLeafIds = collectLeafIds(store.phraseTree);
   const prevActiveId = store.activePhraseId;
   const prevActiveIdx = prevActiveId ? prevLeafIds.indexOf(prevActiveId) : -1;
@@ -233,7 +257,12 @@ function deleteNode(nodeId: string) {
   const remainingLeafIds = collectLeafIds(updated);
   const activeWasRemoved = Boolean(prevActiveId && !remainingLeafIds.includes(prevActiveId));
 
-  store.savePhraseTree(updated);
+  try {
+    await store.savePhraseTree(updated);
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '删除失败');
+    return;
+  }
 
   if (activeWasRemoved) {
     const remainingSet = new Set(remainingLeafIds);
@@ -257,12 +286,12 @@ function deleteNode(nodeId: string) {
     fallbackId = fallbackId ?? remainingLeafIds[0] ?? null;
 
     if (fallbackId) {
-      void store.selectPhrase(fallbackId);
+      await store.selectPhrase(fallbackId);
     } else {
-      store.activePhraseId = null;
-      store.motifs = [];
+      store.clearActivePhrase();
     }
   }
+  message.success(deletedIsCategory ? '已删除段落分类' : '已删除乐句');
 }
 
 async function handleDuplicatePhrase(phraseId: string, targetCategoryId?: string) {
@@ -291,11 +320,14 @@ const {
   onNodeDrop,
   getDropClass,
 } = usePhraseTreeDrag({
-  isEditing: () => store.isEditing,
   isRenamingNode: (nodeId) => editingId.value === nodeId,
   getPhraseTree: () => store.phraseTree,
   expandedIds,
-  onSaveTree: (nextTree) => store.savePhraseTree(nextTree),
+  onSaveTree: (nextTree) => {
+    void store.savePhraseTree(nextTree).catch((err) => {
+      message.error(err instanceof Error ? err.message : '调整顺序失败');
+    });
+  },
 });
 </script>
 
@@ -307,17 +339,14 @@ const {
       </span>
       <div
         data-onboarding="phrase-create-btns"
-        :class="[
-          'flex items-center gap-0.5 transition-opacity duration-200',
-          store.isEditing ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
-        ]"
+        class="flex items-center gap-0.5 text-muted-foreground"
       >
         <PhraseCreatePopover
           @create-blank="addNode(false)"
           @select-created="handleSelectCreatedPhrase"
         />
         <a-tooltip title="新建段落分类">
-          <a-button type="text" size="small" :tabindex="store.isEditing ? 0 : -1" @click="addNode(true)">
+          <a-button type="text" size="small" class="!text-muted-foreground hover:!text-foreground" @click="addNode(true)">
             <template #icon><FolderPlus class="inline h-3.5 w-3.5" /></template>
           </a-button>
         </a-tooltip>
@@ -327,11 +356,8 @@ const {
     <div class="space-y-1 p-2 text-sm">
       <div v-if="store.phraseTree.length === 0" class="space-y-1 px-2 py-5 text-center text-xs text-muted-foreground">
         <p class="m-0 font-medium text-foreground/80">暂无乐句</p>
-        <p v-if="!store.isEditing" class="m-0 leading-relaxed">
-          点击「导入导出」导入 MIDI，或点顶栏「编辑」手动创建
-        </p>
-        <p v-else class="m-0 leading-relaxed">
-          点击上方「+」手动创建，或从「导入导出」导入 MIDI
+        <p class="m-0 leading-relaxed">
+          点击上方「+」新建乐句，或从「导入导出」导入 MIDI
         </p>
       </div>
 
@@ -340,7 +366,6 @@ const {
           :node="node"
           :is-top-level="true"
           :is-active="store.activePhraseId === node.id"
-          :is-editing-mode="store.isEditing"
           :is-expanded="expandedIds.has(node.id)"
           :is-renaming="editingId === node.id"
           :is-dragging="dragNode?.id === node.id"
@@ -385,7 +410,6 @@ const {
                 :is-top-level="false"
                 :parent-category-title="node.title"
                 :is-active="store.activePhraseId === child.id"
-                :is-editing-mode="store.isEditing"
                 :is-expanded="false"
                 :is-renaming="editingId === child.id"
                 :is-dragging="dragNode?.id === child.id"
@@ -412,12 +436,12 @@ const {
 
     <a-modal
       :open="importDirtyConfirmOpen"
-      title="当前有未保存的编辑修改"
+      title="当前乐句有未保存的修改"
       :width="420"
       @cancel="importDirtyConfirmOpen = false"
     >
       <p class="py-1 text-sm text-muted-foreground">
-        导入 MIDI 会创建并保存一条新乐句，请先保存或放弃当前未保存的修改再继续。
+        导入 MIDI 会创建并切换到新乐句，请先保存或放弃当前画布上未保存的修改再继续。
       </p>
       <template #footer>
         <div class="flex items-center justify-end gap-2">

@@ -6,6 +6,7 @@ import {
   noteToTonePitch,
   retrogradeMotif,
   scaleMotifDuration,
+  scaleMotifsFactTimings,
   transposeMotif,
 } from './theory.js';
 import type { Motif, Note } from '../schemas/music.js';
@@ -149,5 +150,38 @@ describe('music theory helpers', () => {
     expect(doubled.notes[0].end_sec).toBeCloseTo(1.0, 3);
     expect(doubled.notes[1].start_sec).toBeCloseTo(1.0, 3);
     expect(doubled.notes[1].end_sec).toBeCloseTo(1.5, 3);
+  });
+
+  it('scales fact-layer timestamps proportionally on BPM change while preserving totalBeats', () => {
+    const midiMotif: Motif = {
+      id: 'm-bpm',
+      name: 'MIDI BPM 联动',
+      group_name: '',
+      group_height: 0,
+      group_color: '#3b82f6',
+      notes: [
+        makeNote({ id: 'a', melody: 1, midi: 60, duration: 4, start_sec: 0, end_sec: 0.5 }),
+        makeNote({ id: 'b', melody: 3, midi: 64, duration: 4, start_sec: 0.5, end_sec: 1.0 }),
+      ],
+    };
+
+    const before = computeTimeline([midiMotif], 120, 1);
+    const { motifs: scaled, changed } = scaleMotifsFactTimings([midiMotif], 120 / 60);
+    expect(changed).toBe(true);
+    const after = computeTimeline(scaled, 60, 1);
+    expect(after.totalSec).toBeCloseTo(before.totalSec * 2, 3);
+    expect(after.totalBeats).toBeCloseTo(before.totalBeats, 3);
+
+    const symbolicMotif: Motif = {
+      id: 'm-sym',
+      name: '手写音符',
+      group_name: '',
+      group_height: 0,
+      group_color: '#3b82f6',
+      notes: [makeNote({ id: 's1', melody: 1, duration: 4 })],
+    };
+    const noop = scaleMotifsFactTimings([symbolicMotif], 120 / 60);
+    expect(noop.changed).toBe(false);
+    expect(noop.motifs).toBeDefined();
   });
 });

@@ -4,12 +4,18 @@
  * 并维护多级 LRU 内存缓存与乐句->曲目反向索引以实现精确缓存失效。
  */
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { resolveServerPath } from '../config/paths.js';
 import { randomUUID } from 'node:crypto';
-import type { Motif, PhraseNode, PhraseViewSettings } from '@music-analysis/shared';
+import {
+  scaleMotifsFactTimings,
+  type Motif,
+  type PhraseNode,
+  type PhraseViewSettings,
+} from '@music-analysis/shared';
 import { phraseRepo, phraseSettingsRepo, shardedMotifRepo } from '../repositories/musicRepo.js';
 
-const UPLOADS_ROOT = resolve(process.cwd(), 'data/uploads');
+const UPLOADS_ROOT = resolveServerPath('data/uploads');
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
 const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9_-]{1,80}\.(webp|png|jpg)$/;
 const MAX_IMAGE_CACHE_ENTRIES = 64;
@@ -205,6 +211,29 @@ export const musicService = {
     const saved = await shardedMotifRepo.save(phraseId, motifs);
     invalidateByPhraseId(phraseId);
     return saved;
+  },
+
+  /** 按 BPM 变更比例等比缩放指定曲目下全部乐句分片中的事实层时间戳 */
+  async scaleProjectFactTimings(projectId: string, factor: number): Promise<void> {
+    if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 1e-6) return;
+    const treeMap = await phraseRepo.read();
+    const leaves = collectLeafIds(treeMap[projectId] ?? []);
+    if (leaves.length === 0) return;
+    let anyChanged = false;
+    await Promise.all(
+      leaves.map(async (leaf) => {
+        phraseToProjectIndex.set(leaf.id, projectId);
+        const list = await shardedMotifRepo.get(leaf.id);
+        const { motifs: scaled, changed } = scaleMotifsFactTimings(list, factor);
+        if (changed) {
+          anyChanged = true;
+          await shardedMotifRepo.save(leaf.id, scaled);
+        }
+      }),
+    );
+    if (anyChanged) {
+      invalidateProjectWorkspace(projectId);
+    }
   },
 
   async getPhraseSettings(phraseId: string): Promise<PhraseViewSettings> {

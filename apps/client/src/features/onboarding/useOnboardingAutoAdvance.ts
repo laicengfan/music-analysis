@@ -56,9 +56,6 @@ export function useOnboardingAutoAdvance(
   /** 运行时动态提示（用户跳过进入编辑态时给出柔和引导） */
   const resolvedActionHint = computed(() => {
     const step = onboarding.currentStep;
-    if (step.id === 'create-phrase' && !editorStore.isEditing && route.name === 'detail') {
-      return '先点右上角「编辑」，左侧就会出现「+ 新建乐句」';
-    }
     if (step.id === 'edit-and-save' && !editorStore.isEditing && route.name === 'detail') {
       return '先点右上角「编辑」，再添加或修改音符并保存';
     }

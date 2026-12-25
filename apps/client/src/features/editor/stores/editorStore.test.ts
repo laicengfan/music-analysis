@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { isReactive, markRaw, nextTick } from 'vue';
 import type { Motif, Project } from '@music-analysis/shared';
 
 const savePhraseSettingsMock = vi.fn(async (_phraseId: string, patch: Record<string, unknown>) => patch);
@@ -14,6 +14,8 @@ vi.mock('../audio/AudioEngine', () => ({
     playChord: vi.fn(),
     playTimeline: vi.fn(),
     playMultiTimeline: vi.fn(),
+    attachExtraTrack: vi.fn(),
+    detachExtraTrack: vi.fn(),
     loadInstrument: vi.fn(async () => null),
     ensureInstrumentsLoaded: vi.fn(async () => undefined),
     preloadInstrument: vi.fn(),
@@ -45,9 +47,11 @@ vi.mock('@/api/projects', () => ({
   },
 }));
 
+import { projectsApi } from '@/api/projects';
 import { editorApi } from '../api/editorApi';
 import { audioEngine } from '../audio/AudioEngine';
 import { useEditorStore } from './editorStore';
+import { inferInstrumentFromTitle } from './slices/editorHelpers';
 
 function makeProject(): Project {
   return {
@@ -375,5 +379,217 @@ describe('editorStore core state & regression guards', () => {
     resolveStale(makeMotifs());
     await pendingOverlay;
     expect(store.overlayTracks).toHaveLength(0);
+  });
+
+  it('scales active and overlay MIDI fact-layer timestamps when updateProjectMeta changes BPM', async () => {
+    const store = useEditorStore();
+    store.project = { ...makeProject(), bpm: 120 };
+    store.phraseTree = [
+      { id: 'phr-main', title: '主旋律', is_category: false, children: [] },
+      { id: 'phr-ov', title: '伴奏', is_category: false, children: [] },
+    ];
+    store.activePhraseId = 'phr-main';
+    const makeMidiMotifs = (): Motif[] => [
+      {
+        id: 'm1',
+        name: 'M1',
+        group_name: '',
+        group_height: 0,
+        group_color: '#3b82f6',
+        notes: [
+          {
+            id: 'n1',
+            melody: 1,
+            duration: 4,
+            octave: 'default',
+            accidental: 'default',
+            is_rest: false,
+            is_dotted: false,
+            is_triplet: false,
+            is_sustain: false,
+            height: 7,
+            lyric: '',
+            color: '',
+            midi: 60,
+            start_sec: 0,
+            end_sec: 0.5,
+          },
+        ],
+      },
+    ];
+    store.motifs = makeMidiMotifs();
+    store.overlayTracks = [
+      {
+        phraseId: 'phr-ov',
+        title: '伴奏',
+        motifs: makeMidiMotifs(),
+        instrument: 'grand_piano',
+        voiceRole: 'melody',
+        muted: false,
+      },
+    ];
+    vi.mocked(projectsApi.update).mockResolvedValueOnce({ ...makeProject(), bpm: 60 });
+
+    await store.updateProjectMeta({ bpm: 60 });
+    expect(store.project?.bpm).toBe(60);
+    expect(store.motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+    expect(store.overlayTracks[0].motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+    expect(store.timeline.totalSec).toBeCloseTo(1.0, 3);
+    expect(store.timeline.totalBeats).toBeCloseTo(1.0, 3);
+  });
+
+  it('persists phrase tree changes immediately without marking canvas dirty and prevents resurrection on cancelEditMode', async () => {
+    const store = useEditorStore();
+    store.project = makeProject();
+    store.phraseTree = [
+      { id: 'phr-a', title: '乐句 A', is_category: false, children: [] },
+      { id: 'phr-b', title: '乐句 B', is_category: false, children: [] },
+    ];
+    store.activePhraseId = 'phr-a';
+    store.motifs = makeMotifs();
+    await nextTick();
+
+    store.enterEditMode();
+    expect(store.isEditing).toBe(true);
+    expect(store.dirty).toBe(false);
+
+    vi.mocked(editorApi.savePhraseTree).mockClear();
+    const afterDelete = [{ id: 'phr-b', title: '乐句 B', is_category: false, children: [] }];
+    await store.savePhraseTree(afterDelete);
+
+    expect(editorApi.savePhraseTree).toHaveBeenCalledTimes(1);
+    expect(editorApi.savePhraseTree).toHaveBeenCalledWith('proj-test', afterDelete);
+    expect(store.dirty).toBe(false);
+
+    // 取消编辑不应把已删除的乐句 A 复活
+    store.cancelEditMode();
+    await nextTick();
+    expect(store.phraseTree).toEqual(afterDelete);
+  });
+
+  it('clears active phrase cleanly on deleting last phrase without triggering dirty state', async () => {
+    const store = useEditorStore();
+    store.project = makeProject();
+    store.phraseTree = [{ id: 'phr-only', title: '唯一乐句', is_category: false, children: [] }];
+    store.activePhraseId = 'phr-only';
+    store.motifs = makeMotifs();
+    await nextTick();
+
+    store.enterEditMode();
+    await store.savePhraseTree([]);
+    store.clearActivePhrase();
+    await nextTick();
+
+    expect(store.activePhraseId).toBeNull();
+    expect(store.motifs).toEqual([]);
+    expect(store.dirty).toBe(false);
+    expect(store.isEditing).toBe(true);
+  });
+
+  it('defaults untagged phrases to grand_piano while preserving explicit instrument keywords', () => {
+    expect(inferInstrumentFromTitle('')).toBe('grand_piano');
+    expect(inferInstrumentFromTitle('M36')).toBe('grand_piano');
+    expect(inferInstrumentFromTitle('主旋律')).toBe('grand_piano');
+    expect(inferInstrumentFromTitle('电钢琴铺底')).toBe('electric_piano_1');
+    expect(inferInstrumentFromTitle('Bass Line')).toBe('electric_bass_finger');
+    expect(inferInstrumentFromTitle('架子鼓')).toBe('drum_kit');
+    expect(inferInstrumentFromTitle('未知轨道', 'drums')).toBe('drum_kit');
+  });
+
+  it('keeps undo/redo history aligned and overlay motifs raw after BPM change in edit mode', async () => {
+    const store = useEditorStore();
+    store.project = { ...makeProject(), bpm: 120 };
+    store.activePhraseId = 'phr-a';
+    const makeTimed = (): Motif[] => [
+      {
+        id: 'm1',
+        name: 'M1',
+        group_name: '',
+        group_height: 0,
+        group_color: '#3b82f6',
+        notes: [
+          {
+            id: 'n1',
+            melody: 1,
+            duration: 4,
+            octave: 'default',
+            accidental: 'default',
+            is_rest: false,
+            is_dotted: false,
+            is_triplet: false,
+            is_sustain: false,
+            height: 7,
+            lyric: '',
+            color: '',
+            midi: 60,
+            start_sec: 0,
+            end_sec: 0.5,
+          },
+        ],
+      },
+    ];
+    store.motifs = makeTimed();
+    store.overlayTracks = [
+      {
+        phraseId: 'phr-ov',
+        title: '副声部',
+        motifs: markRaw(makeTimed()),
+        instrument: 'grand_piano',
+        voiceRole: 'melody',
+        muted: false,
+        color: '#10b981',
+      },
+    ];
+    await nextTick();
+
+    store.enterEditMode();
+    store.motifs[0].notes[0].height = 12;
+    await nextTick();
+    expect(store.canUndo).toBe(true);
+
+    vi.mocked(projectsApi.update).mockResolvedValueOnce({ ...makeProject(), bpm: 60 });
+    await store.updateProjectMeta({ bpm: 60 });
+    await nextTick();
+
+    expect(store.motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+    expect(store.overlayTracks[0].motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+    // 叠加轨缩放后仍保持 markRaw 非响应式代理
+    expect(isReactive(store.overlayTracks[0].motifs)).toBe(false);
+
+    // 一次撤销应直接恢复音高 7，同时保留新 BPM 60 的 1.0s 秒数（未产生多余 BPM 撤销记录）
+    store.undo();
+    await nextTick();
+    expect(store.motifs[0].notes[0].height).toBe(7);
+    expect(store.motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+  });
+
+  it('detaches overlay audio track when a playing overlay phrase is deleted', async () => {
+    const store = useEditorStore();
+    store.project = makeProject();
+    store.phraseTree = [
+      { id: 'phr-main', title: '主轨', is_category: false, children: [] },
+      { id: 'phr-ov', title: '副轨', is_category: false, children: [] },
+    ];
+    store.activePhraseId = 'phr-main';
+    store.motifs = makeMotifs();
+    store.overlayTracks = [
+      {
+        phraseId: 'phr-ov',
+        title: '副轨',
+        motifs: markRaw(makeMotifs()),
+        instrument: 'grand_piano',
+        voiceRole: 'melody',
+        muted: false,
+        color: '#f59e0b',
+      },
+    ];
+    store.isPlaying = true;
+    vi.mocked(audioEngine.detachExtraTrack).mockClear();
+
+    await store.savePhraseTree([{ id: 'phr-main', title: '主轨', is_category: false, children: [] }]);
+
+    expect(store.overlayTracks).toHaveLength(0);
+    expect(audioEngine.detachExtraTrack).toHaveBeenCalledTimes(1);
+    expect(audioEngine.detachExtraTrack).toHaveBeenCalledWith('phr-ov');
   });
 });
