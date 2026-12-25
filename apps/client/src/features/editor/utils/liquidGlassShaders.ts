@@ -6,7 +6,7 @@
  *  4) `prismGlass`   (液玻 · 虹彩棱镜)：高折射率双色散棱镜玻璃与光学涟漪
  */
 
-export const MAX_SHADER_NODES = 16;
+export const MAX_SHADER_NODES = 48;
 
 export type ShaderProgramMode =
   | 'shaderField'
@@ -53,6 +53,7 @@ void main() {
   float energyAcc = 0.0;
   vec2 normalAcc = vec2(0.0);
   float maxW = 0.0;
+  float localEnvW = 0.0;
 
   for (int i = 0; i < ${MAX_SHADER_NODES}; i++) {
     if (i >= uCount) break;
@@ -66,6 +67,8 @@ void main() {
     float dist = length(diff);
     float effR = r * (0.22 + 1.04 * w);
     float d = dist - effR;
+    float localInf = exp(-max(0.0, d) / max(24.0, effR * 1.25));
+    localEnvW = max(localEnvW, w * localInf);
     float blendK = r * (0.35 + 1.85 * w);
     fieldD = smin(fieldD, d, blendK);
 
@@ -83,7 +86,7 @@ void main() {
     energyAcc += core;
   }
 
-  if (colorWeightAcc <= 0.001 || maxW <= 0.004) {
+  if (colorWeightAcc <= 0.001 || localEnvW <= 0.004) {
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -93,8 +96,8 @@ void main() {
   vec2 surfN = nLen > 0.001 ? (normalAcc / nLen) : vec2(0.0, -1.0);
 
   float breathMod = 0.94 + 0.06 * sin(uTime * 2.1) + uAudio * 0.18;
-  float innerLiquid = smoothstep(24.0 * maxW, -8.0, fieldD) * smoothstep(0.02, 0.22, maxW);
-  float auraDecay = mix(0.068, 0.021, maxW);
+  float innerLiquid = smoothstep(24.0 * localEnvW, -8.0, fieldD) * smoothstep(0.02, 0.22, localEnvW);
+  float auraDecay = mix(0.068, 0.021, localEnvW);
   float outerAura = exp(-max(0.0, fieldD) * auraDecay) * clamp(energyAcc * 0.92, 0.0, 1.0);
 
   float wave1 = sin(px.x * 0.028 - uTime * 1.95 + px.y * 0.018);
@@ -104,11 +107,11 @@ void main() {
   vec2 lightDir = normalize(vec2(cos(uTime * 0.68), sin(uTime * 0.52) - 0.35));
   float specFacing = clamp(dot(surfN, lightDir) * 0.5 + 0.5, 0.0, 1.0);
   float directionalSheen = 0.28 + 0.72 * pow(specFacing, 1.75);
-  float edgeGlow = exp(-abs(fieldD) * mix(0.24, 0.12, maxW)) * clamp(energyAcc * 0.92, 0.0, 1.0) * 0.44 * directionalSheen * breathMod;
+  float edgeGlow = exp(-abs(fieldD) * mix(0.24, 0.12, localEnvW)) * clamp(energyAcc * 0.92, 0.0, 1.0) * 0.44 * directionalSheen * breathMod;
 
   float coreLift = clamp(energyAcc * 0.16 * innerLiquid, 0.0, 0.2);
   vec3 finalRgb = mix(baseCol, vec3(1.0), clamp(coreLift + caustic + edgeGlow * 0.68, 0.0, 0.56));
-  float alpha = clamp((innerLiquid * 0.33 + outerAura * 0.37 + edgeGlow * 0.27) * (0.94 + uAudio * 0.12), 0.0, 0.74) * smoothstep(0.0, 0.14, maxW);
+  float alpha = clamp((innerLiquid * 0.33 + outerAura * 0.37 + edgeGlow * 0.27) * (0.94 + uAudio * 0.12), 0.0, 0.74) * smoothstep(0.0, 0.16, localEnvW);
 
   gl_FragColor = vec4(finalRgb * alpha, alpha);
 }
@@ -158,6 +161,7 @@ void main() {
   vec3 colorAcc = vec3(0.0);
   float colorWAcc = 0.0;
   float maxW = 0.0;
+  float localEnvW = 0.0;
   float localR = 20.0;
 
   for (int i = 0; i < ${MAX_SHADER_NODES}; i++) {
@@ -173,6 +177,8 @@ void main() {
       localR = max(10.0, effR);
     }
     maxW = max(maxW, w);
+    float localInf = exp(-max(0.0, rawD) / max(22.0, effR * 1.15));
+    localEnvW = max(localEnvW, w * localInf);
     float reach = max(12.0, nd.z * 2.4);
     float dn = dist / reach;
     float cw = w / (1.0 + dn * dn * 3.0);
@@ -180,7 +186,7 @@ void main() {
     colorWAcc += cw;
   }
 
-  if (minRawD > localR * 1.55 + 16.0 || maxW <= 0.004 || colorWAcc <= 0.0005) {
+  if (minRawD > localR * 1.55 + 16.0 || maxW <= 0.004 || localEnvW <= 0.004 || colorWAcc <= 0.0005) {
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -192,7 +198,7 @@ void main() {
   }
 
   vec3 tint = colorAcc / colorWAcc;
-  float masterEnv = smoothstep(0.0, 0.16, maxW);
+  float masterEnv = smoothstep(0.0, 0.20, localEnvW);
   float bodyMask = 1.0 - smoothstep(-0.75, 0.85, fieldD);
   float outerMask = 1.0 - bodyMask;
 
@@ -343,6 +349,7 @@ void main() {
   vec3 colorAcc = vec3(0.0);
   float colorWAcc = 0.0;
   float maxW = 0.0;
+  float localEnvW = 0.0;
   float localR = 28.0;
 
   for (int i = 0; i < ${MAX_SHADER_NODES}; i++) {
@@ -358,6 +365,8 @@ void main() {
       localR = max(14.0, effR);
     }
     maxW = max(maxW, w);
+    float localInf = exp(-max(0.0, rawD) / max(24.0, effR * 1.25));
+    localEnvW = max(localEnvW, w * localInf);
     float reach = max(16.0, nd.z * 2.8);
     float dn = dist / reach;
     float cw = w / (1.0 + dn * dn * 2.2);
@@ -365,7 +374,7 @@ void main() {
     colorWAcc += cw;
   }
 
-  if (minRawD > localR * 1.8 + 20.0 || maxW <= 0.004 || colorWAcc <= 0.0005) {
+  if (minRawD > localR * 1.8 + 20.0 || maxW <= 0.004 || localEnvW <= 0.004 || colorWAcc <= 0.0005) {
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -377,7 +386,7 @@ void main() {
   }
 
   vec3 tint = colorAcc / colorWAcc;
-  float env = smoothstep(0.0, 0.18, maxW);
+  float env = smoothstep(0.0, 0.22, localEnvW);
   float bodyMask = 1.0 - smoothstep(-0.95, 1.05, fieldD);
   float outerMask = 1.0 - bodyMask;
   float breath = 0.94 + 0.06 * sin(uTime * 1.9) + uAudio * 0.16;
@@ -501,6 +510,7 @@ void main() {
   vec3 colorAcc = vec3(0.0);
   float colorWAcc = 0.0;
   float maxW = 0.0;
+  float localEnvW = 0.0;
   float localR = 24.0;
   float ripplePerturb = 0.0;
 
@@ -517,6 +527,8 @@ void main() {
       localR = max(12.0, effR);
     }
     maxW = max(maxW, w);
+    float localInf = exp(-max(0.0, rawD) / max(22.0, effR * 1.15));
+    localEnvW = max(localEnvW, w * localInf);
     float reach = max(16.0, nd.z * 2.6);
     float dn = dist / reach;
     float cw = w / (1.0 + dn * dn * 2.6);
@@ -528,7 +540,7 @@ void main() {
     ripplePerturb += sin(wavePhase) * waveEnv;
   }
 
-  if (minRawD > localR * 1.55 + 18.0 || maxW <= 0.004 || colorWAcc <= 0.0005) {
+  if (minRawD > localR * 1.55 + 18.0 || maxW <= 0.004 || localEnvW <= 0.004 || colorWAcc <= 0.0005) {
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -540,7 +552,7 @@ void main() {
   }
 
   vec3 tint = colorAcc / colorWAcc;
-  float env = smoothstep(0.0, 0.15, maxW);
+  float env = smoothstep(0.0, 0.20, localEnvW);
   float bodyMask = 1.0 - smoothstep(-0.75, 0.9, fieldD);
   float outerMask = 1.0 - bodyMask;
 

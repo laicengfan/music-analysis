@@ -21,7 +21,7 @@ export interface ShaderFieldNodeInput {
   r: number;
   weight: number;
   colorHex: string;
-  /** 超过 16 节点上限时的截断保留优先级（保障行进中的液滴不被优先裁掉） */
+  /** 超过 MAX_SHADER_NODES 上限时的截断保留优先级（保障行进中的主液滴与音符球不被拖尾液颈挤掉） */
   priority?: number;
 }
 

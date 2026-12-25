@@ -18,7 +18,7 @@
 | **v0.8.0** | 2026-12-24 | 3 轨并发卡顿彻底根治（0-Vue-Reactivity 播放总线）与交互精进 | 消除 25Hz Vue 响应式刷新，纵向滚动保留自动跟随，录屏首尾缓冲 |
 | **v0.9.0** | 2026-12-24 | `/workspace` 极限瘦身、首页剥离音频/MIDI 依赖、Apple 液态玻璃 WebGL 管线 | `/workspace` `1,083 KB → 38.4 KB`（-96.5%），首页剥离 315 KB 重包 |
 | **v0.10.0** | 2026-12-25 | 三专家全仓对抗收口、7 处异步并发竞态修复与前后端大文件深度解耦 | 后端最大 `966→514` 行，前端最大 `919→785` 行，36/36 单测全绿 |
-| **v1.1** | 2026-12-25 | IndexedDB 事务提交加固、紧凑备份跨模式内嵌头像、首页重包彻底剥离与四文件解耦 | 备份体积 -35%~50%，首页 0 重型音频/MIDI/Zod 依赖，单测 36→53 全绿 |
+| **v1.1** | 2026-12-25 | IndexedDB 事务提交加固、跨模式内嵌头像、首页零重包、6 声部液态玻璃修复与四文件解耦 | 备份体积 -35%~50%，首页 0 重型依赖，6 声部零截断，单测 36→54 全绿 |
 
 ---
 
@@ -33,6 +33,7 @@
 3. **首页冷启动重包彻底剥离（`constants.ts` + `sideEffects: false` + 异步引导条件挂载）**：
    - 抽离零外部依赖的 `packages/shared/src/constants.ts` 并标记 `sideEffects: false`，配合 `App.vue` 对 `OnboardingGuide` / `LiveDemoShowcase` 启用 `v-if` 按需挂载与 `AppHeader` 懒加载预热 `AudioEngine`，实测首页静态闭包 0 引用 `AudioEngine` / `vendor-audio` / `vendor-midi` / `midi`。
    - `useProjectAssetsSlice` 补齐切曲目在途请求代数取消与上传/删除回写归属校验；`OnboardingGuide` 的窗口 `scroll` / `resize` 监听按需启停。
+   - WebGL 液态玻璃与光雾着色器 `MAX_SHADER_NODES` 从 `16` 提升至 `48`（优化主液滴 > 音符球 > 拖尾液颈优先级），4 套着色器全面改用逐像素局部权重包络 `localEnvW`，彻底修复多声部全开时残留液玻被截断或锁死闪灭的问题。
    - 全前端扫描修复所有 Tailwind v3 非法透明度修饰符（`/8`、`/12`、`/72`、`/82` → 标准 5 的倍数）与 `preflight: false` 下原生 `<button>` 3D 默认边框问题；动机标题溢出判定改为同步计算 `isMotifTitleOverflowing`，消除首次悬浮 Tooltip 竞争闪烁并在切换乐句/缩放时自动重置缓存。
 4. **4 个前端核心模块高内聚解耦（按去除注释后的有效代码行统计）**：
    - `PhraseTreePanel.vue`（673 → **419 行**）：抽离 `PhraseCreatePopover.vue`（191 行）与 `usePhraseTreeDrag.ts`（123 行）。
@@ -41,7 +42,7 @@
    - `useProjectSyncSlice.ts`（751 → **661 行**）：抽离 `useProjectAssetsSlice.ts`（125 行）。
 5. **严格静态检查与测试扩充**：
    - 明确使用 `vue-tsc -p tsconfig.app.json --noEmit --noUnusedLocals --noUnusedParameters` 对真实应用源码执行全量严格校验（修复根目录 project references 跳过源码的盲区），清理 `stemSplitStore`、`motifHeader`、`onboardingSteps`、`projectTemplates` 冗余导出。
-   - 自动化测试由 36 用例扩充至 **53/53 全部通过**（`shared` 14 + `server` 6 + `client` 33）。
+   - 自动化测试由 36 用例扩充至 **54/54 全部通过**（`shared` 14 + `server` 6 + `client` 34）。
 
 ---
 

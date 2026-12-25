@@ -155,7 +155,7 @@ pnpm build
 # 前端严格类型检查（注意需指定 tsconfig.app.json）
 pnpm --filter @music-analysis/client exec vue-tsc -p tsconfig.app.json --noEmit --noUnusedLocals --noUnusedParameters
 
-# 运行全套单元测试（shared 14 + server 6 + client 33 = 53 个用例）
+# 运行全套单元测试（shared 14 + server 6 + client 34 = 54 个用例）
 cd packages/shared && ./node_modules/.bin/vitest run
 cd ../../apps/server && ../../packages/shared/node_modules/.bin/vitest run
 cd ../client && ../../packages/shared/node_modules/.bin/vitest run
