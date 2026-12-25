@@ -51,6 +51,7 @@
    - IndexedDB 写盘采用微任务合并防抖并严格等待事务 `oncomplete` 提交，配合 `flushDemoDatabase()` 防止刷新丢数据或配额异常漏降级。
    - 备份文件切换为紧凑 JSON 导出（体积缩减约 35%~50%），导出时自动将本地服务端上传头像转为内嵌 DataURL 以支持跨电脑/静态版互导；导出过程添加并发防重锁与编辑态未保存提醒；修正新建模板乐句「放弃改动并新建」后的编辑态一致性。
    - 抽离共享零依赖 `constants.ts` 并标记 `sideEffects: false`，同时为 `OnboardingGuide` / `LiveDemoShowcase` 启用 `v-if` 按需挂载与 `AudioEngine` 预热懒加载，彻底恢复首页冷启动零音频/MIDI 重包加载。
+   - 修复多声部（如 6 声部全开）下液态玻璃节点受 `16` 上限截断及全局 `maxW` 锁死导致残留液玻瞬间消失的问题：`MAX_SHADER_NODES` 提升至 `48`、优化主液滴 > 音符球 > 拖尾液颈优先级，并让 4 套 WebGL 着色器全面改用逐像素局部淡出包络 `localEnvW`。
    - 修正 `pop_44` 模板小节拍数问题（复用统一的拍号自适应生成器）。
 2. **按需监听与前端模块深度解耦**：
    - 新手引导窗口滚动与尺寸变化监听改为按需启停，非引导态零后台开销。
@@ -60,7 +61,7 @@
      - `MelodyCanvas.vue`（730 → 596 有效行）：抽离 `CanvasMotifHeaders.vue`
      - `useProjectSyncSlice.ts`（751 → 661 有效行）：抽离 `useProjectAssetsSlice.ts`
 3. **测试覆盖与严格类型检查**：
-   - 全栈自动化单元测试从 36 用例扩充至 **53/53 全部通过**（`shared` 14 + `server` 6 + `client` 33），新增 `onboardingStore`、`demoBackend`、`projectArchive & projectTemplates`（含跨模式头像内嵌 DataURL 导出）测试集。
+   - 全栈自动化单元测试从 36 用例扩充至 **54/54 全部通过**（`shared` 14 + `server` 6 + `client` 34），新增 `onboardingStore`、`demoBackend`、`projectArchive & projectTemplates`（含跨模式头像内嵌 DataURL 导出）及 6 声部液态玻璃 60fps 零截断回归测试。
    - 全仓通过 `vue-tsc -p tsconfig.app.json --noEmit --noUnusedLocals --noUnusedParameters` 严格静态检查，清理死代码与遗留命名引用。
 
 ---

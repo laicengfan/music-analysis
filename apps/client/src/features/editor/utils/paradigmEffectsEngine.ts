@@ -3,6 +3,7 @@ import {
   type EffectNoteKeyframe,
   type EffectTrack,
 } from './playEffectsEngine';
+import { MAX_SHADER_NODES } from './liquidGlassShaders';
 import type {
   ShaderFieldNodeInput,
   ShaderFieldRenderer,
@@ -197,7 +198,7 @@ export class ParadigmEffectsController {
                     baseR * (0.64 + 0.12 * travelPresence),
                     beadW * 0.78 * travelPresence,
                     a.color,
-                    1,
+                    0,
                   );
                 }
               }
@@ -337,7 +338,7 @@ export class ParadigmEffectsController {
               kf.radius * clampedR,
               Math.min(1, clampedW),
               kf.color,
-              0,
+              1,
             );
           } else if (targetW <= 0.001) {
             this.shaderSprings.delete(kf.noteKey);
@@ -353,7 +354,7 @@ export class ParadigmEffectsController {
         }
       }
 
-      if (this.activeNodes.length > 16) {
+      if (this.activeNodes.length > MAX_SHADER_NODES) {
         this.activeNodes.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || b.weight - a.weight);
       }
       shaderRenderer.render(

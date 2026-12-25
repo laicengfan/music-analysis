@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { computeTimeline } from '@music-analysis/shared';
+import {
+  FEATURED_MULTI_VOICE_MOTIFS,
+  FEATURED_MULTI_VOICE_PROJECT,
+} from '@/demo/demoMultiVoiceSeed';
+import { MAX_SHADER_NODES } from './liquidGlassShaders';
 import { tokenizeLyrics } from './lyrics';
 import {
   canFitMotifGroupName,
@@ -207,6 +213,79 @@ describe('ParadigmEffectsController (shaderField)', () => {
 
       ctrl.step(mode, 1.85, tracks, { rms: 0, low: 0, mid: 0, high: 0 }, fakeRenderer, 0, 1000, 400, true);
       expect(lastNodes.length).toBe(0);
+    }
+  });
+
+  it('retains all 6-track liquidGlass nodes without truncation across 60fps playback and converges cleanly', () => {
+    const tracks: ParadigmTrack[] = Object.entries(FEATURED_MULTI_VOICE_MOTIFS).map(
+      ([id, motifs], tIdx) => {
+        const tl = computeTimeline(
+          motifs,
+          FEATURED_MULTI_VOICE_PROJECT.bpm,
+          1,
+          FEATURED_MULTI_VOICE_PROJECT.time_signature,
+        );
+        return {
+          id,
+          color: '#3b82f6',
+          keyframes: tl.notes
+            .filter((it) => it.pitch !== null || Boolean(it.drumPart))
+            .map((it) => ({
+              noteKey: `${id}:${it.noteId}`,
+              t: it.startSec,
+              endT: it.startSec + it.durationSec,
+              x: 100 + it.startBeat * 60,
+              y: 100 + tIdx * 160,
+              centerY: 120 + tIdx * 160,
+              radius: 18,
+              color: '#3b82f6',
+            })),
+        };
+      },
+    );
+
+    let fakeNow = 1000;
+    const origNow = performance.now.bind(performance);
+    performance.now = () => fakeNow;
+
+    const ctrl = new ParadigmEffectsController();
+    let lastNodes: ShaderFieldNodeInput[] = [];
+    const fakeRenderer = {
+      render(_w: number, _h: number, _t: number, nodes: ShaderFieldNodeInput[]) {
+        lastNodes = nodes.map((n) => ({ ...n }));
+      },
+      clear() {},
+    } as unknown as ShaderFieldRenderer;
+
+    let peakNodes = 0;
+    let midFrameCount = 0;
+    try {
+      for (let frame = 0; frame <= 510; frame++) {
+        const t = frame / 60;
+        fakeNow += 1000 / 60;
+        ctrl.step(
+          'liquidGlass',
+          t,
+          tracks,
+          { rms: 0.25, low: 0, mid: 0, high: 0 },
+          fakeRenderer,
+          0,
+          1400,
+          1200,
+          false,
+          0,
+        );
+        if (lastNodes.length > peakNodes) peakNodes = lastNodes.length;
+        if (frame === 180) {
+          midFrameCount = lastNodes.length;
+        }
+      }
+      expect(midFrameCount).toBeGreaterThan(16);
+      expect(peakNodes).toBeGreaterThan(16);
+      expect(peakNodes).toBeLessThanOrEqual(MAX_SHADER_NODES);
+      expect(lastNodes.length).toBe(0);
+    } finally {
+      performance.now = origNow;
     }
   });
 });
