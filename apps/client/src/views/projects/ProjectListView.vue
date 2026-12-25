@@ -18,7 +18,6 @@ import {
   User,
 } from 'lucide-vue-next';
 import { useProjectStore } from '@/stores/project';
-import { IS_DEMO_MODE, resetDemoDatabase } from '@/demo/demoBackend';
 import {
   downloadArchiveFile,
   exportProjectArchive,
@@ -46,13 +45,6 @@ const archiveBusy = ref(false);
 const exportingProjectId = ref<string | null>(null);
 const MAX_ARCHIVE_FILE_BYTES = 50 * 1024 * 1024;
 let hoverPrefetchTimer: number | null = null;
-
-/** 恢复内置的初始示例曲目 */
-async function handleResetDemoData() {
-  await resetDemoDatabase();
-  await projectStore.fetchProjects();
-  message.success('已恢复默认曲目');
-}
 
 function triggerImportArchive() {
   ioMenuOpen.value = false;
@@ -295,16 +287,6 @@ function goToDetail(project: Pick<Project, 'id'>) {
           </a-button>
         </a-popover>
 
-        <a-popconfirm
-          v-if="IS_DEMO_MODE"
-          title="恢复默认曲目"
-          description="恢复内置的初始示例曲目？当前浏览器中的改动将被覆盖。"
-          ok-text="恢复"
-          cancel-text="取消"
-          @confirm="handleResetDemoData"
-        >
-          <a-button>恢复默认</a-button>
-        </a-popconfirm>
         <a-button type="primary" data-onboarding="create-project-btn" @click="openCreateDialog">
           <template #icon>
             <Plus class="inline h-4 w-4" />
