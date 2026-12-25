@@ -302,3 +302,38 @@ export function scaleMotifDuration(motif: Motif, factor: 2 | 0.5): Motif {
     }),
   };
 }
+
+/** 按 BPM 变更比例等比缩放动机内全部事实层时间戳（start_sec / end_sec），保留 DAW 摇摆微时值 */
+export function scaleMotifsFactTimings(
+  motifs: Motif[],
+  factor: number,
+): { motifs: Motif[]; changed: boolean } {
+  if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 1e-6) {
+    return { motifs, changed: false };
+  }
+  let changed = false;
+  const nextMotifs = motifs.map((motif) => {
+    let motifChanged = false;
+    const nextNotes = motif.notes.map((n) => {
+      if (
+        typeof n.start_sec === 'number' &&
+        typeof n.end_sec === 'number' &&
+        n.end_sec > n.start_sec
+      ) {
+        const nextStart = Math.round(n.start_sec * factor * 1000) / 1000;
+        const nextEnd = Math.max(
+          nextStart + 0.03,
+          Math.round(n.end_sec * factor * 1000) / 1000,
+        );
+        if (nextStart !== n.start_sec || nextEnd !== n.end_sec) {
+          motifChanged = true;
+          changed = true;
+          return { ...n, start_sec: nextStart, end_sec: nextEnd };
+        }
+      }
+      return n;
+    });
+    return motifChanged ? { ...motif, notes: nextNotes } : motif;
+  });
+  return { motifs: changed ? nextMotifs : motifs, changed };
+}

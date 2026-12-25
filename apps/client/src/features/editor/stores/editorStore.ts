@@ -4,6 +4,7 @@ import { useRefHistory } from '@vueuse/core';
 import {
   computeTimeline,
   parseTimeSignature,
+  scaleMotifsFactTimings,
   type Motif,
   type PhraseNode,
   type PhraseViewSettings,
@@ -41,10 +42,14 @@ export const useEditorStore = defineStore('editor', () => {
     redo,
     canUndo,
     canRedo,
+    last: lastHistoryRecord,
+    undoStack,
+    redoStack,
     clear: clearHistory,
     pause: pauseHistory,
     resume: resumeHistory,
     commit: commitHistory,
+    batch: batchHistory,
   } = useRefHistory(motifs, {
     deep: true,
     capacity: 25,
@@ -62,6 +67,50 @@ export const useEditorStore = defineStore('editor', () => {
     }
   }
 
+  /**
+   * 同步更新 BPM 缩放后的曲谱与撤销/重做历史快照：
+   * - 更新 motifs.value 时抑制生成新的撤销记录
+   * - 对 last/undoStack/redoStack 内全部历史快照按同一比例缩放，防止 Ctrl+Z 回退到旧 BPM 秒数
+   */
+  function applyScaledMotifsWithoutHistory(nextMotifs: Motif[], factor: number) {
+    if (nextMotifs !== motifs.value) {
+      batchHistory((cancel) => {
+        motifs.value = nextMotifs;
+        cancel();
+      });
+    }
+    const scaleSnapshot = (snap: unknown): Motif[] | unknown => {
+      if (!Array.isArray(snap)) return snap;
+      const { motifs: scaled, changed } = scaleMotifsFactTimings(snap as Motif[], factor);
+      return changed ? scaled : snap;
+    };
+    const nextLast = scaleSnapshot(lastHistoryRecord.value.snapshot);
+    if (nextLast !== lastHistoryRecord.value.snapshot) {
+      lastHistoryRecord.value = { ...lastHistoryRecord.value, snapshot: nextLast };
+    }
+    let undoChanged = false;
+    const nextUndo = undoStack.value.map((rec) => {
+      const scaled = scaleSnapshot(rec.snapshot);
+      if (scaled !== rec.snapshot) {
+        undoChanged = true;
+        return { ...rec, snapshot: scaled };
+      }
+      return rec;
+    });
+    if (undoChanged) undoStack.value = nextUndo;
+
+    let redoChanged = false;
+    const nextRedo = redoStack.value.map((rec) => {
+      const scaled = scaleSnapshot(rec.snapshot);
+      if (scaled !== rec.snapshot) {
+        redoChanged = true;
+        return { ...rec, snapshot: scaled };
+      }
+      return rec;
+    });
+    if (redoChanged) redoStack.value = nextRedo;
+  }
+
   // 浅层响应：本曲动机库为只读数据且可达 400+ 条，跳过 Vue 深层 Proxy 包装
   const motifLibrary = shallowRef<LibraryMotifItem[]>([]);
   const motifLibraryLoading = ref(false);
@@ -76,8 +125,8 @@ export const useEditorStore = defineStore('editor', () => {
   const saving = ref(false);
   const isEditing = ref(false);
   const motifsDirty = ref(false);
-  const phraseTreeDirty = ref(false);
-  const dirty = computed(() => motifsDirty.value || phraseTreeDirty.value);
+  // 脏状态仅追踪画布上的曲谱/动机草稿；左侧乐句树目录操作即时生效
+  const dirty = computed(() => motifsDirty.value);
 
   const isPlaying = ref(false);
   const playStartNoteId = ref<string | null>(null);
@@ -193,6 +242,8 @@ export const useEditorStore = defineStore('editor', () => {
 
   // 延迟绑定桥接函数，便于项目同步切片与播放切片解耦协作
   let stopPlaybackBridge = () => {};
+  let reschedulePlaybackBridge = () => {};
+  let pruneOverlayTracksBridge = (_remainingIds: Set<string>) => {};
   let getMotifsCachedBridge = async (_phraseId: string): Promise<Motif[]> => [];
 
   const playbackSlice = useOverlayAndPlaybackSlice({
@@ -221,6 +272,8 @@ export const useEditorStore = defineStore('editor', () => {
     selectNote: editSlice.selectNote,
   });
   stopPlaybackBridge = playbackSlice.stopPlayback;
+  reschedulePlaybackBridge = playbackSlice.reschedulePlaybackIfPlaying;
+  pruneOverlayTracksBridge = playbackSlice.pruneOverlayTracks;
 
   const projectAssetsSlice = useProjectAssetsSlice({
     project,
@@ -243,7 +296,6 @@ export const useEditorStore = defineStore('editor', () => {
     saving,
     isEditing,
     motifsDirty,
-    phraseTreeDirty,
     showContour,
     playEffect,
     showIntervals,
@@ -272,7 +324,10 @@ export const useEditorStore = defineStore('editor', () => {
       suppressDirty.value = val;
     },
     clearHistory,
+    applyScaledMotifsWithoutHistory,
+    pruneOverlayTracks: (remainingIds) => pruneOverlayTracksBridge(remainingIds),
     stopPlayback: () => stopPlaybackBridge(),
+    reschedulePlayback: () => reschedulePlaybackBridge(),
   });
   getMotifsCachedBridge = projectSyncSlice.getMotifsCached;
 
@@ -336,7 +391,6 @@ export const useEditorStore = defineStore('editor', () => {
     endHistoryBatch,
     ...editSlice,
     ...playbackSlice,
-    ensureMotifLibraryLoaded: projectAssetsSlice.ensureMotifLibraryLoaded,
     refreshMotifLibraryIfLoaded: projectAssetsSlice.refreshMotifLibraryIfLoaded,
     uploadProjectImageDataUrl: projectAssetsSlice.uploadProjectImageDataUrl,
     deleteProjectImage: projectAssetsSlice.deleteProjectImage,

@@ -113,10 +113,7 @@ export function buildTemplateSeed(templateId: ProjectTemplateId): TemplateSeedBu
       : templateId === 'drums_groove'
         ? '架子鼓律动'
         : seed.title;
-  const settings: PhraseViewSettings =
-    templateId === 'ballad_68'
-      ? { ...seed.settings, instrument: 'electric_piano_1' }
-      : seed.settings;
+  const settings: PhraseViewSettings = seed.settings;
 
   return {
     tree: [{ id: phraseId, title, is_category: false, children: [] }],

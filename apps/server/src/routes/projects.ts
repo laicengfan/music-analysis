@@ -36,12 +36,26 @@ projectsRouter.post('/', zValidator('json', CreateProjectSchema), async (c) => {
   return c.json({ code: 201, message: '添加项目成功', data: created }, 201);
 });
 
-/** 更新曲目元信息（支持局部字段更新与画布默认底色） */
+/** 更新曲目元信息（支持局部字段更新与画布默认底色；修改 BPM 时默认等比缩放全曲事实层时间戳） */
 projectsRouter.put('/:id', zValidator('json', UpdateProjectSchema), async (c) => {
+  const id = c.req.param('id');
   const body = c.req.valid('json');
-  const updated = await projectStore.update(c.req.param('id'), body);
+  const existing = await projectStore.getById(id);
+  if (!existing) {
+    return c.json({ code: 404, message: '项目不存在' }, 404);
+  }
+  const updated = await projectStore.update(id, body);
   if (!updated) {
     return c.json({ code: 404, message: '项目不存在' }, 404);
+  }
+  if (
+    body.bpm !== undefined &&
+    existing.bpm > 0 &&
+    updated.bpm > 0 &&
+    updated.bpm !== existing.bpm &&
+    c.req.query('scaleFactTimings') !== '0'
+  ) {
+    await musicService.scaleProjectFactTimings(id, existing.bpm / updated.bpm);
   }
   return c.json({ code: 200, message: '编辑项目成功', data: updated });
 });

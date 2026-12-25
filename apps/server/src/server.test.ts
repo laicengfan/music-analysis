@@ -221,4 +221,70 @@ describe('Hono API integration', () => {
       }
     }
   });
+
+  it('scales fact-layer timestamps when project BPM changes and skips when scaleFactTimings=0', async () => {
+    let createdProjectId: string | null = null;
+    try {
+      const createRes = await app.request('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '__vitest_bpm_scale__',
+          author: 'Vitest',
+          bpm: 120,
+          time_signature: '4/4',
+          key_signature: 'C',
+        }),
+      });
+      createdProjectId = ((await createRes.json()) as { data: { id: string } }).data.id;
+      const phraseId = `phr-vt-bpm-${createdProjectId}`;
+      await app.request(`/api/projects/${createdProjectId}/phrases`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tree: [{ id: phraseId, title: '主旋律', is_category: false, children: [] }],
+        }),
+      });
+      const baseMotif = makeMotif('vt-bpm-m1', 'BPM 联动');
+      baseMotif.notes[0] = {
+        ...baseMotif.notes[0],
+        midi: 60,
+        start_sec: 0,
+        end_sec: 0.5,
+      };
+      await app.request(`/api/phrases/${phraseId}/motifs`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motifs: [baseMotif] }),
+      });
+
+      // BPM 120 -> 60：默认应按 2x 缩放事实层时间戳
+      const updateRes = await app.request(`/api/projects/${createdProjectId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bpm: 60 }),
+      });
+      expect(updateRes.status).toBe(200);
+      const afterScaled = (await (await app.request(`/api/phrases/${phraseId}/motifs`)).json()) as {
+        data: { motifs: Motif[] };
+      };
+      expect(afterScaled.data.motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+
+      // scaleFactTimings=0：仅改曲目 BPM 元信息，不缩放时间戳
+      const skipRes = await app.request(`/api/projects/${createdProjectId}?scaleFactTimings=0`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bpm: 120 }),
+      });
+      expect(skipRes.status).toBe(200);
+      const afterSkip = (await (await app.request(`/api/phrases/${phraseId}/motifs`)).json()) as {
+        data: { motifs: Motif[] };
+      };
+      expect(afterSkip.data.motifs[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+    } finally {
+      if (createdProjectId) {
+        await app.request(`/api/projects/${createdProjectId}`, { method: 'DELETE' });
+      }
+    }
+  });
 });

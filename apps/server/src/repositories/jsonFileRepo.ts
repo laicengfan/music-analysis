@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
+import { resolveServerPath } from '../config/paths.js';
 
 export interface JsonRepoOptions {
   /** 是否使用紧凑 JSON 序列化（降低大体积曲谱的磁盘 I/O 与解析耗时） */
@@ -21,7 +22,7 @@ export class JsonFileRepository<T> {
   private cache: { mtimeMs: number; size: number; checkedAt: number; data: T } | null = null;
 
   constructor(relativePath: string, seedFactory: () => T, options: JsonRepoOptions = {}) {
-    this.filePath = resolve(process.cwd(), relativePath);
+    this.filePath = resolveServerPath(relativePath);
     this.seedFactory = seedFactory;
     this.compact = options.compact ?? false;
     this.statTtlMs = options.statTtlMs ?? 120;

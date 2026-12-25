@@ -212,11 +212,23 @@ export interface MidiTrackSummary {
   suggestedRole: VoiceRole;
 }
 
+/** MIDI 文件体检选项（支持在文件缺失速度/拍号轨时按指定值回退换算） */
+export interface MidiInspectOptions {
+  /** 当 MIDI 文件本身未包含速度轨时，回退使用的 BPM（如当前项目 BPM） */
+  fallbackBpm?: number;
+  /** 当 MIDI 文件本身未包含拍号轨时，回退使用的拍号（如当前项目拍号） */
+  fallbackTimeSignature?: string;
+}
+
 /** MIDI 文件整体体检结果（曲速、拍号、时长、推荐调号及有效轨道清单） */
 export interface MidiInspection {
   name: string;
   bpm: number;
   timeSignature: string;
+  /** 文件本身是否内嵌了速度轨（Tempo 事件） */
+  hasEmbeddedTempo: boolean;
+  /** 文件本身是否内嵌了拍号轨（TimeSignature 事件） */
+  hasEmbeddedTimeSignature: boolean;
   durationSec: number;
   detectedKey: string;
   tracks: MidiTrackSummary[];
@@ -231,12 +243,20 @@ export interface MidiConvertOptions {
   startSec?: number;
   endSec?: number;
   voiceRole?: VoiceRole;
+  /** 当 MIDI 文件本身未包含速度轨时，回退使用的 BPM（如当前项目 BPM） */
+  fallbackBpm?: number;
+  /** 当 MIDI 文件本身未包含拍号轨时，回退使用的拍号（如当前项目拍号） */
+  fallbackTimeSignature?: string;
 }
 
 /** MIDI 转换输出结果（含超上限截断提示信息） */
 export interface MidiConvertResult {
   bpm: number;
   timeSignature: string;
+  /** 文件本身是否内嵌了速度轨（Tempo 事件） */
+  hasEmbeddedTempo: boolean;
+  /** 文件本身是否内嵌了拍号轨（TimeSignature 事件） */
+  hasEmbeddedTimeSignature: boolean;
   noteCount: number;
   importedSoundNoteCount: number;
   truncated: boolean;
@@ -296,13 +316,83 @@ function tonePitchToMidi(pitch: string): number | null {
   return Math.max(0, Math.min(127, midi));
 }
 
+/** 将拍号字符串（如 "4/4"、"6/8"）解析为 [分子, 分母] 元组，非法输入返回 null */
+function parseTimeSignatureTuple(raw?: string): [number, number] | null {
+  if (!raw) return null;
+  const match = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(raw);
+  if (!match) return null;
+  const num = Number.parseInt(match[1], 10);
+  const den = Number.parseInt(match[2], 10);
+  if (!Number.isFinite(num) || !Number.isFinite(den) || num <= 0 || den <= 0) {
+    return null;
+  }
+  return [num, den];
+}
+
+/** 限幅并保留一位小数的曲速值 */
+function clampMidiBpm(raw: number): number {
+  return Math.round(Math.max(40, Math.min(260, raw)) * 10) / 10;
+}
+
+/**
+ * 解析并规范化 MIDI 的速度与拍号信息：
+ * - 若文件自带速度轨，严格保留内嵌 BPM（不覆盖多段变速）
+ * - 若文件缺失速度轨，则优先使用回退 BPM（如当前项目 BPM），并通过 header.setTempo 重算所有音符秒数
+ * - 拍号同理，缺失时优先使用回退拍号，否则回退 4/4
+ */
+function resolveMidiTiming(
+  midi: InstanceType<typeof Midi>,
+  options?: MidiInspectOptions,
+): {
+  bpm: number;
+  timeSignature: string;
+  timeSignatureTuple: [number, number];
+  hasEmbeddedTempo: boolean;
+  hasEmbeddedTimeSignature: boolean;
+} {
+  const hasEmbeddedTempo = midi.header.tempos.length > 0;
+  let bpm: number;
+  if (hasEmbeddedTempo) {
+    bpm = clampMidiBpm(midi.header.tempos[0].bpm);
+  } else {
+    const fallback =
+      typeof options?.fallbackBpm === 'number' && Number.isFinite(options.fallbackBpm) && options.fallbackBpm > 0
+        ? options.fallbackBpm
+        : 120;
+    bpm = clampMidiBpm(fallback);
+    // 让 @tonejs/midi 按回退 BPM 重新换算后续读取的 midi.duration / note.time / note.duration
+    midi.header.setTempo(bpm);
+  }
+
+  const hasEmbeddedTimeSignature = midi.header.timeSignatures.length > 0;
+  let timeSignatureTuple: [number, number];
+  if (hasEmbeddedTimeSignature) {
+    const embedded = midi.header.timeSignatures[0].timeSignature;
+    timeSignatureTuple = [embedded[0] || 4, embedded[1] || 4];
+  } else {
+    timeSignatureTuple = parseTimeSignatureTuple(options?.fallbackTimeSignature) ?? [4, 4];
+  }
+  const timeSignature = `${timeSignatureTuple[0]}/${timeSignatureTuple[1]}`;
+
+  return {
+    bpm,
+    timeSignature,
+    timeSignatureTuple,
+    hasEmbeddedTempo,
+    hasEmbeddedTimeSignature,
+  };
+}
+
 /** 检查并解析 MIDI 二进制流，过滤空轨并自动识别鼓轨与主调 */
-export function inspectMidiBuffer(input: ArrayBuffer | Uint8Array): MidiInspection {
+export function inspectMidiBuffer(
+  input: ArrayBuffer | Uint8Array,
+  options?: MidiInspectOptions,
+): MidiInspection {
   const midi = new Midi(toUint8Array(input));
-  const rawBpm = midi.header.tempos[0]?.bpm ?? 120;
-  const bpm = Math.round(Math.max(40, Math.min(260, rawBpm)) * 10) / 10;
-  const ts = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
-  const timeSignature = `${ts[0]}/${ts[1]}`;
+  const { bpm, timeSignature, hasEmbeddedTempo, hasEmbeddedTimeSignature } = resolveMidiTiming(
+    midi,
+    options,
+  );
 
   const tracks: MidiTrackSummary[] = midi.tracks
     .map((track, index) => {
@@ -341,6 +431,8 @@ export function inspectMidiBuffer(input: ArrayBuffer | Uint8Array): MidiInspecti
     name: midi.name || '',
     bpm,
     timeSignature,
+    hasEmbeddedTempo,
+    hasEmbeddedTimeSignature,
     durationSec: Math.round(midi.duration * 100) / 100,
     detectedKey: tracks[0]?.detectedKey ?? 'C',
     tracks,
@@ -359,17 +451,22 @@ export function midiTrackToMotifs(
   options: MidiConvertOptions = {},
 ): MidiConvertResult {
   const midi = new Midi(toUint8Array(input));
+  const {
+    bpm,
+    timeSignature,
+    timeSignatureTuple: ts,
+    hasEmbeddedTempo,
+    hasEmbeddedTimeSignature,
+  } = resolveMidiTiming(midi, options);
   const track = midi.tracks[trackIndex] ?? midi.tracks.find((t) => t.notes.length > 0);
-  const rawBpm = midi.header.tempos[0]?.bpm ?? 120;
-  const bpm = Math.round(Math.max(40, Math.min(260, rawBpm)) * 10) / 10;
-  const ts = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
-  const timeSignature = `${ts[0]}/${ts[1]}`;
   const beatsPerMeasure = Math.max(1, ts[0] * (4 / Math.max(1, ts[1])));
 
   if (!track || track.notes.length === 0) {
     return {
       bpm,
       timeSignature,
+      hasEmbeddedTempo,
+      hasEmbeddedTimeSignature,
       noteCount: 0,
       importedSoundNoteCount: 0,
       truncated: false,
@@ -397,6 +494,8 @@ export function midiTrackToMotifs(
       return {
         bpm,
         timeSignature,
+        hasEmbeddedTempo,
+        hasEmbeddedTimeSignature,
         noteCount: 0,
         importedSoundNoteCount: 0,
         truncated: false,
@@ -475,6 +574,8 @@ export function midiTrackToMotifs(
     return {
       bpm,
       timeSignature,
+      hasEmbeddedTempo,
+      hasEmbeddedTimeSignature,
       noteCount: importedCount,
       importedSoundNoteCount: importedCount,
       truncated,
@@ -519,6 +620,8 @@ export function midiTrackToMotifs(
     return {
       bpm,
       timeSignature,
+      hasEmbeddedTempo,
+      hasEmbeddedTimeSignature,
       noteCount: 0,
       importedSoundNoteCount: 0,
       truncated: false,
@@ -527,8 +630,22 @@ export function midiTrackToMotifs(
     };
   }
 
-  const baseStartSec = monophonic[0].startSec;
   const secPerBeat = 60 / bpm;
+  const firstStartSec = monophonic[0].startSec;
+  const firstBeat = firstStartSec / secPerBeat;
+  // 按整小节对齐裁剪前置整空小节：开启保留休止符时保留进场小节内的弱起/片头休止符，并过滤微小抢拍/延迟抖动
+  let baseStartSec = firstStartSec;
+  let leadingGapBeats = 0;
+  if (includeRests && firstBeat > 0) {
+    const leadingFullMeasures = Math.floor(firstBeat / beatsPerMeasure);
+    const measureAlignedBaseSec = leadingFullMeasures * beatsPerMeasure * secPerBeat;
+    const gapInEntryMeasure = (firstStartSec - measureAlignedBaseSec) / secPerBeat;
+    if (gapInEntryMeasure >= 0.25 && beatsPerMeasure - gapInEntryMeasure >= 0.12) {
+      baseStartSec = measureAlignedBaseSec;
+      leadingGapBeats = gapInEntryMeasure;
+    }
+  }
+
   let minMidi = 127;
   let maxMidi = 0;
   for (const n of monophonic) {
@@ -542,6 +659,31 @@ export function midiTrackToMotifs(
   const groupBeats = beatsPerMeasure * barsPerMotif;
   const motifBuckets = new Map<number, Note[]>();
   let prevEndBeat: number | null = null;
+  let prevRelEndSec: number | null = null;
+
+  // 若进场小节存在有效片头空白，提前在首个动机开头插入对应休止符（带精确起止秒数）
+  if (includeRests && leadingGapBeats >= 0.25) {
+    const firstRelStartSec = Math.max(0.04, firstStartSec - baseStartSec);
+    const rq = quantizeBeats(leadingGapBeats);
+    motifBuckets.set(0, [
+      {
+        id: makeId('n'),
+        melody: 0,
+        duration: rq.duration,
+        octave: 'default',
+        accidental: 'default',
+        is_rest: true,
+        is_dotted: rq.isDotted,
+        is_triplet: false,
+        is_sustain: false,
+        height: 7,
+        lyric: '',
+        color: '',
+        start_sec: 0,
+        end_sec: Math.round(firstRelStartSec * 1000) / 1000,
+      },
+    ]);
+  }
 
   for (const ev of monophonic) {
     const relStartSec = Math.max(0, ev.startSec - baseStartSec);
@@ -560,6 +702,13 @@ export function midiTrackToMotifs(
       const gapBeats = startBeat - prevEndBeat;
       if (gapBeats >= 0.5 && gapBeats <= 8) {
         const rq = quantizeBeats(gapBeats);
+        const restTiming =
+          prevRelEndSec !== null && relStartSec > prevRelEndSec + 0.03
+            ? {
+                start_sec: Math.round(prevRelEndSec * 1000) / 1000,
+                end_sec: Math.round(relStartSec * 1000) / 1000,
+              }
+            : {};
         bucket.push({
           id: makeId('n'),
           melody: 0,
@@ -573,6 +722,7 @@ export function midiTrackToMotifs(
           height: 7,
           lyric: '',
           color: '',
+          ...restTiming,
         });
       }
     }
@@ -598,6 +748,7 @@ export function midiTrackToMotifs(
       confidence: 1,
     });
     prevEndBeat = startBeat + durBeats;
+    prevRelEndSec = relEndSec;
   }
 
   const sortedKeys = [...motifBuckets.keys()].sort((a, b) => a - b);
@@ -615,6 +766,8 @@ export function midiTrackToMotifs(
   return {
     bpm,
     timeSignature,
+    hasEmbeddedTempo,
+    hasEmbeddedTimeSignature,
     noteCount,
     importedSoundNoteCount: monophonic.length,
     truncated,

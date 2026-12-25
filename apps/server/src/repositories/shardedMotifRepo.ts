@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { resolveServerPath } from '../config/paths.js';
 import type { Motif } from '@music-analysis/shared';
 
 type MotifMap = Record<string, Motif[]>;
@@ -37,8 +38,8 @@ export class ShardedMotifRepository {
     seedFactory: () => MotifMap,
     options: ShardedMotifRepoOptions = {},
   ) {
-    this.dirPath = resolve(process.cwd(), relativeDir);
-    this.legacyFilePath = resolve(process.cwd(), legacyRelativePath);
+    this.dirPath = resolveServerPath(relativeDir);
+    this.legacyFilePath = resolveServerPath(legacyRelativePath);
     this.seedFactory = seedFactory;
     this.maxCacheEntries = options.maxCacheEntries ?? 160;
   }

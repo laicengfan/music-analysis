@@ -2,7 +2,7 @@
 /**
  * 乐句树统一行节点组件：复用渲染段落分类、顶层乐句与子乐句，包含双击/按钮重命名、截断 Tooltip、复制位置面板与删除确认。
  */
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   ChevronRight,
   Copy,
@@ -20,7 +20,6 @@ const props = defineProps<{
   isTopLevel: boolean;
   parentCategoryTitle?: string;
   isActive: boolean;
-  isEditingMode: boolean;
   isExpanded: boolean;
   isRenaming: boolean;
   isDragging: boolean;
@@ -46,6 +45,9 @@ const emit = defineEmits<{
 
 const localTitle = ref(props.node.title);
 const isTruncated = ref(false);
+const deleteConfirmOpen = ref(false);
+// 当复制菜单或删除确认气泡打开时，锁定当前行的悬停视觉态，避免鼠标移入弹窗后图标消失
+const hasOpenOverlay = computed(() => props.copyMenuOpen || deleteConfirmOpen.value);
 
 watch(
   () => props.isRenaming,
@@ -65,12 +67,14 @@ function checkTruncated(e: MouseEvent) {
 
 <template>
   <div
-    :draggable="isEditingMode && !isRenaming"
+    :draggable="!isRenaming"
     :class="[
       'group flex h-9 items-center justify-between rounded-md px-2 transition-colors',
       !node.is_category && isActive
         ? 'bg-primary/15 text-primary'
-        : 'hover:bg-accent/60 text-foreground',
+        : hasOpenOverlay
+          ? 'bg-accent/60 text-foreground'
+          : 'hover:bg-accent/60 text-foreground',
       isDragging ? 'opacity-45' : '',
       dropClass,
     ]"
@@ -80,10 +84,12 @@ function checkTruncated(e: MouseEvent) {
     @drop="emit('drop', $event)"
   >
     <GripVertical
-      v-if="isEditingMode"
       :title="node.is_category ? '拖拽调整段落顺序' : '拖拽移动位置'"
       :class="[
-        'mr-1 shrink-0 cursor-grab text-muted-foreground/50 group-hover:text-muted-foreground',
+        'mr-1 shrink-0 cursor-grab transition-opacity',
+        hasOpenOverlay
+          ? 'text-muted-foreground opacity-100'
+          : 'text-muted-foreground/50 opacity-0 group-hover:text-muted-foreground group-hover:opacity-100',
         isTopLevel ? 'h-3.5 w-3.5' : 'h-3 w-3',
       ]"
     />
@@ -127,10 +133,9 @@ function checkTruncated(e: MouseEvent) {
     </button>
 
     <div
-      v-if="isEditingMode"
       :class="[
         'shrink-0 items-center',
-        copyMenuOpen ? 'flex' : 'hidden group-hover:flex',
+        hasOpenOverlay ? 'flex' : 'hidden group-hover:flex',
       ]"
     >
       <a-tooltip title="重命名">
@@ -193,13 +198,14 @@ function checkTruncated(e: MouseEvent) {
         </a-tooltip>
       </template>
 
-      <a-tooltip title="删除">
+      <a-tooltip :title="deleteConfirmOpen ? '' : '删除'">
         <a-popconfirm
+          v-model:open="deleteConfirmOpen"
           :title="node.is_category ? '删除分类' : '删除乐句'"
           :description="
             node.is_category
-              ? `确定删除「${node.title}」及其下属乐句？`
-              : `确定删除乐句「${node.title}」？`
+              ? `数据删除后不可恢复，确定删除「${node.title}」及其下属乐句？`
+              : `数据删除后不可恢复，确定删除乐句「${node.title}」？`
           "
           ok-text="删除"
           cancel-text="取消"

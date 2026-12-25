@@ -3,10 +3,11 @@
  * 负责工作区/曲目加载、乐句切换（带缓存与防乱序代数）、编辑态快照与回滚、
  * 乐句树保存/复制及视图设置持久化（图片资产与动机库已拆分至 useProjectAssetsSlice）。
  */
-import type { Ref } from 'vue';
+import { markRaw, type Ref } from 'vue';
 import {
   PLAY_EFFECT_MODES,
   inferVoiceRoleFromMotifs,
+  scaleMotifsFactTimings,
   type Motif,
   type PhraseNode,
   type PhraseViewSettings,
@@ -39,7 +40,6 @@ export interface ProjectSyncSliceDeps {
   saving: Ref<boolean>;
   isEditing: Ref<boolean>;
   motifsDirty: Ref<boolean>;
-  phraseTreeDirty: Ref<boolean>;
   showContour: Ref<boolean>;
   playEffect: Ref<PlayEffectMode>;
   showIntervals: Ref<boolean>;
@@ -66,7 +66,10 @@ export interface ProjectSyncSliceDeps {
   loadProjectImagesFallback: (projectId: string, isStillCurrent: () => boolean) => void;
   setSuppressDirty: (val: boolean) => void;
   clearHistory: () => void;
+  applyScaledMotifsWithoutHistory: (nextMotifs: Motif[], factor: number) => void;
+  pruneOverlayTracks: (remainingIds: Set<string>) => void;
   stopPlayback: () => void;
+  reschedulePlayback: () => void;
 }
 
 export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
@@ -81,7 +84,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     saving,
     isEditing,
     motifsDirty,
-    phraseTreeDirty,
     showContour,
     playEffect,
     showIntervals,
@@ -108,19 +110,33 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     loadProjectImagesFallback,
     setSuppressDirty,
     clearHistory,
+    applyScaledMotifsWithoutHistory,
+    pruneOverlayTracks,
     stopPlayback,
+    reschedulePlayback,
   } = deps;
 
   // 乐句级曲谱内存缓存，减少切换乐句与叠加声部的重复请求
   const phraseMotifsCache = new Map<string, Motif[]>();
 
-  // 进入编辑态时留存的回滚快照（cancelEditMode 时恢复）
+  // 进入编辑态时留存的画布回滚快照（cancelEditMode 时恢复；左侧乐句树即时生效不参与回滚）
   let editSnapshot: Motif[] | null = null;
-  let editPhraseTreeSnapshot: PhraseNode[] | null = null;
-  let editActivePhraseIdSnapshot: string | null = null;
   let editCanvasBgSnapshot = '';
   let loadProjectGen = 0;
   let selectPhraseGen = 0;
+
+  /** 收集乐句树中的所有叶子乐句 ID */
+  function collectLeafPhraseIds(nodes: PhraseNode[]): Set<string> {
+    const ids = new Set<string>();
+    const walk = (list: PhraseNode[]) => {
+      for (const n of list) {
+        if (!n.is_category) ids.add(n.id);
+        if (n.children?.length) walk(n.children);
+      }
+    };
+    walk(nodes);
+    return ids;
+  }
 
   function invalidateCurrentProjectPrefetch() {
     invalidateProjectPrefetch(project.value?.id);
@@ -158,23 +174,64 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     void audioEngine.loadInstrument(nextInst);
   }
 
-  async function updateProjectMeta(patch: {
-    bpm?: number;
-    time_signature?: string;
-    key_signature?: string;
-  }): Promise<void> {
+  async function updateProjectMeta(
+    patch: {
+      bpm?: number;
+      time_signature?: string;
+      key_signature?: string;
+    },
+    opts?: { scaleFactTimings?: boolean },
+  ): Promise<void> {
     if (!project.value) return;
+    const prevBpm = project.value.bpm;
     const cleanKey = patch.key_signature?.trim() || undefined;
     const payload: { bpm?: number; time_signature?: string; key_signature?: string } = {};
     if (patch.bpm !== undefined) payload.bpm = patch.bpm;
     if (patch.time_signature !== undefined) payload.time_signature = patch.time_signature;
     if (cleanKey !== undefined) payload.key_signature = cleanKey;
-    const updated = await projectsApi.update(project.value.id, payload);
+    const updated = await projectsApi.update(project.value.id, payload, opts);
     invalidateCurrentProjectPrefetch();
     project.value = {
       ...updated,
       key_signature: updated.key_signature || cleanKey || project.value.key_signature || 'C',
     };
+    if (
+      patch.bpm !== undefined &&
+      prevBpm > 0 &&
+      updated.bpm > 0 &&
+      updated.bpm !== prevBpm &&
+      opts?.scaleFactTimings !== false
+    ) {
+      const factor = prevBpm / updated.bpm;
+      const { motifs: scaledCurrent, changed: currentChanged } = scaleMotifsFactTimings(
+        motifs.value,
+        factor,
+      );
+      setSuppressDirty(true);
+      applyScaledMotifsWithoutHistory(currentChanged ? scaledCurrent : motifs.value, factor);
+      queueMicrotask(() => setSuppressDirty(false));
+      if (editSnapshot) {
+        const { motifs: scaledSnap, changed: snapChanged } = scaleMotifsFactTimings(
+          editSnapshot,
+          factor,
+        );
+        if (snapChanged) editSnapshot = scaledSnap;
+      }
+      // 同步缩放本曲已缓存乐句与当前叠加声部（保持 markRaw），避免切回或叠加时仍沿用旧 BPM 秒数
+      const ownLeafIds = collectLeafPhraseIds(phraseTree.value);
+      for (const leafId of ownLeafIds) {
+        const cached = phraseMotifsCache.get(leafId);
+        if (!cached) continue;
+        const { motifs: scaledCached, changed } = scaleMotifsFactTimings(cached, factor);
+        if (changed) phraseMotifsCache.set(leafId, scaledCached);
+      }
+      for (const track of overlayTracks.value) {
+        const { motifs: scaledTrack, changed } = scaleMotifsFactTimings(track.motifs, factor);
+        if (changed) track.motifs = markRaw(scaledTrack);
+      }
+      void refreshMotifLibraryIfLoaded();
+      reschedulePlayback();
+    }
     if (cleanKey) {
       const currentPhraseSaved = activePhraseId.value
         ? phraseSettingsMap.value[activePhraseId.value]
@@ -344,7 +401,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
       motifs.value = clone(cached.firstMotifs);
       clearHistory();
       motifsDirty.value = false;
-      phraseTreeDirty.value = false;
       queueMicrotask(() => setSuppressDirty(false));
     } else {
       activePhraseId.value = null;
@@ -352,7 +408,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
       motifs.value = [];
       clearHistory();
       motifsDirty.value = false;
-      phraseTreeDirty.value = false;
     }
   }
 
@@ -379,7 +434,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     editSnapshot = null;
     editCanvasBgSnapshot = '';
     motifsDirty.value = false;
-    phraseTreeDirty.value = false;
     selectedNoteIds.value = [];
     selectedMotifId.value = null;
     motifGhosts.value = {};
@@ -440,9 +494,6 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     const keepEditing = isEditing.value;
     editSnapshot = null;
     activePhraseId.value = phraseId;
-    if (keepEditing && !phraseTreeDirty.value) {
-      editActivePhraseIdSnapshot = phraseId;
-    }
     applyPhraseSettings(phraseId);
     selectedNoteIds.value = [];
     selectedMotifId.value = null;
@@ -484,18 +535,57 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     queueMicrotask(() => setSuppressDirty(false));
   }
 
-  async function savePhraseTree(nextTree: PhraseNode[], opts: { forcePersist?: boolean } = {}) {
+  /**
+   * 立即持久化乐句树目录变更（新建/删除/重命名/拖拽排序/复制/导入共用）：
+   * 失败时自动回滚内存树并抛出异常；成功时清理已删除乐句的缓存与叠加轨道（播放中同步热卸载）。
+   */
+  async function savePhraseTree(
+    nextTree: PhraseNode[],
+    opts: { skipMotifLibraryRefresh?: boolean } = {},
+  ) {
     if (!project.value) return;
+    const prevTree = phraseTree.value;
     phraseTree.value = nextTree;
-    if (isEditing.value && !opts.forcePersist) {
-      phraseTreeDirty.value = true;
-      return;
+    try {
+      await editorApi.savePhraseTree(project.value.id, nextTree);
+    } catch (err) {
+      phraseTree.value = prevTree;
+      throw err;
     }
-    await editorApi.savePhraseTree(project.value.id, nextTree);
+
+    const remainingIds = collectLeafPhraseIds(nextTree);
+    for (const cachedId of [...phraseMotifsCache.keys()]) {
+      if (!remainingIds.has(cachedId)) {
+        phraseMotifsCache.delete(cachedId);
+      }
+    }
+    pruneOverlayTracks(remainingIds);
+
     invalidateCurrentProjectPrefetch();
-    if (opts.forcePersist && editPhraseTreeSnapshot) {
-      editPhraseTreeSnapshot = clone(nextTree);
+    if (!opts.skipMotifLibraryRefresh) {
+      void refreshMotifLibraryIfLoaded();
     }
+  }
+
+  /** 删除最后一个乐句后干净清空画布，抑制 motifs 深度监听以避免误标脏状态 */
+  function clearActivePhrase() {
+    selectPhraseGen += 1;
+    stopPlayback();
+    selectedNoteIds.value = [];
+    selectedMotifId.value = null;
+    motifGhosts.value = {};
+    overlayTracks.value = [];
+    showOverlayBar.value = false;
+    mainTrackMuted.value = false;
+    focusedTrackId.value = null;
+    soloTrackId.value = null;
+    setSuppressDirty(true);
+    activePhraseId.value = null;
+    motifs.value = [];
+    editSnapshot = null;
+    clearHistory();
+    motifsDirty.value = false;
+    queueMicrotask(() => setSuppressDirty(false));
   }
 
   /** 深拷贝指定乐句并插入到乐句树的指定目标位置（当前段落或跨段落） */
@@ -571,120 +661,77 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     }
 
     await editorApi.saveMotifs(newNode.id, clonedMotifs);
-    await savePhraseTree(nextTree, { forcePersist: true });
+    await savePhraseTree(nextTree, { skipMotifLibraryRefresh: true });
     patchMotifLibraryForPhrase(newNode.id, clonedMotifs);
     return newNode;
   }
 
-  /** 进入编辑态：拍摄回滚快照、清空历史栈并触发动机库懒加载 */
+  /** 进入编辑态：拍摄画布曲谱与底色回滚快照、清空历史栈并触发动机库懒加载 */
   function enterEditMode() {
     if (!project.value) return;
     editSnapshot = clone(motifs.value);
-    editPhraseTreeSnapshot = clone(phraseTree.value);
-    editActivePhraseIdSnapshot = activePhraseId.value;
     motifsDirty.value = false;
-    phraseTreeDirty.value = false;
     editCanvasBgSnapshot = project.value.canvas_bg ?? '';
     isEditing.value = true;
     clearHistory();
     void ensureMotifLibraryLoaded();
   }
 
-  /** 取消编辑态：回滚曲谱/乐句树/底色快照并清除脏状态 */
+  /** 取消编辑态：仅回滚画布曲谱/底色快照并清除脏状态（不影响已即时保存的左侧目录） */
   function cancelEditMode() {
     stopPlayback();
-    const prevActiveId = activePhraseId.value;
-    const restoredActiveId = editPhraseTreeSnapshot ? editActivePhraseIdSnapshot : prevActiveId;
-    const switchedDuringEdit = restoredActiveId !== prevActiveId;
     const snapMotifs = editSnapshot;
 
-    if (editPhraseTreeSnapshot) {
-      phraseTree.value = clone(editPhraseTreeSnapshot);
-      activePhraseId.value = restoredActiveId;
-    }
     if (project.value) {
       project.value.canvas_bg = editCanvasBgSnapshot;
     }
     motifsDirty.value = false;
-    phraseTreeDirty.value = false;
     isEditing.value = false;
     editSnapshot = null;
-    editPhraseTreeSnapshot = null;
-    editActivePhraseIdSnapshot = null;
     selectedNoteIds.value = [];
     selectedMotifId.value = null;
     motifGhosts.value = {};
     clearHistory();
 
-    if (switchedDuringEdit && restoredActiveId) {
-      void selectPhrase(restoredActiveId);
-    } else if (snapMotifs) {
+    if (snapMotifs) {
       setSuppressDirty(true);
       motifs.value = clone(snapMotifs);
       queueMicrotask(() => setSuppressDirty(false));
     }
   }
 
-  /** 保存当前乐句曲谱与曲目底色（有乐句树变动时并行落盘），可选是否退出编辑态 */
+  /** 保存当前活动乐句曲谱与曲目底色，可选是否退出编辑态 */
   async function saveCurrentMotifs(opts: { exitEditMode?: boolean } = {}) {
     const { exitEditMode = true } = opts;
     if (!project.value) return;
     if (!activePhraseId.value) {
-      if (phraseTreeDirty.value) {
-        saving.value = true;
-        try {
-          await editorApi.savePhraseTree(project.value.id, phraseTree.value);
-          projectPrefetchCache.delete(project.value.id);
-        } finally {
-          saving.value = false;
-        }
-      }
-      phraseTreeDirty.value = false;
       motifsDirty.value = false;
       if (exitEditMode) {
         isEditing.value = false;
         editSnapshot = null;
-        editPhraseTreeSnapshot = null;
-        editActivePhraseIdSnapshot = null;
-      } else {
-        editPhraseTreeSnapshot = clone(phraseTree.value);
       }
       return;
     }
     saving.value = true;
     try {
-      const hadTreeChange = phraseTreeDirty.value;
-      const tasks: Array<Promise<unknown>> = [
+      const [saved] = await Promise.all([
         editorApi.saveMotifs(activePhraseId.value, motifs.value),
         projectsApi.update(project.value.id, { canvas_bg: project.value.canvas_bg ?? '' }),
-      ];
-      if (hadTreeChange) {
-        tasks.push(editorApi.savePhraseTree(project.value.id, phraseTree.value));
-      }
-      const [saved] = (await Promise.all(tasks)) as [Motif[], ...unknown[]];
+      ]);
       setSuppressDirty(true);
       motifs.value = saved;
       phraseMotifsCache.set(activePhraseId.value, clone(saved));
       projectPrefetchCache.delete(project.value.id);
       queueMicrotask(() => setSuppressDirty(false));
-      phraseTreeDirty.value = false;
       motifsDirty.value = false;
       if (exitEditMode) {
         isEditing.value = false;
         editSnapshot = null;
-        editPhraseTreeSnapshot = null;
-        editActivePhraseIdSnapshot = null;
       } else {
         editSnapshot = clone(saved);
-        editPhraseTreeSnapshot = clone(phraseTree.value);
-        editActivePhraseIdSnapshot = activePhraseId.value;
         editCanvasBgSnapshot = project.value.canvas_bg ?? '';
       }
-      if (hadTreeChange) {
-        void refreshMotifLibraryIfLoaded();
-      } else {
-        patchMotifLibraryForPhrase(activePhraseId.value, saved);
-      }
+      patchMotifLibraryForPhrase(activePhraseId.value, saved);
     } finally {
       saving.value = false;
     }
@@ -705,6 +752,7 @@ export function useProjectSyncSlice(deps: ProjectSyncSliceDeps) {
     selectPhrase,
     discardAndSelectPhrase,
     savePhraseTree,
+    clearActivePhrase,
     duplicatePhrase,
     enterEditMode,
     cancelEditMode,

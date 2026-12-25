@@ -185,7 +185,7 @@ async function handleImportRecognizedDrums() {
       editorStore.project.key_signature || 'C',
       'drums',
     );
-    await editorStore.savePhraseTree(nextTree, { forcePersist: true });
+    await editorStore.savePhraseTree(nextTree, { skipMotifLibraryRefresh: true });
     void editorStore.refreshMotifLibraryIfLoaded();
     stemStore.closeModal();
     await editorStore.selectPhrase(newNode.id);

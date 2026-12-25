@@ -110,8 +110,8 @@ export function inferInstrumentFromTitle(title: string, role?: VoiceRole): Instr
   if (/吉他|guitar/i.test(title)) return 'electric_guitar_clean';
   if (/小提琴|弦乐|violin/i.test(title)) return 'violin';
   if (/大提琴|cello/i.test(title)) return 'cello';
-  if (/钢琴|piano/i.test(title)) return 'grand_piano';
-  return 'electric_piano_1';
+  if (/电钢|electric\s*piano/i.test(title)) return 'electric_piano_1';
+  return 'grand_piano';
 }
 
 /** 递归遍历乐句树按 ID 查找乐句标题（未找到返回空字符串） */

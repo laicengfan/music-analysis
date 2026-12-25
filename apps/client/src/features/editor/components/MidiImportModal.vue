@@ -88,10 +88,13 @@ const isSinglePitchDrumWarning = computed(
 
 const midiTempoDiffers = computed(() => {
   if (!midiInfo.value) return false;
+  // 仅当 MIDI 文件自带速度/拍号轨时才对比项目元信息差异，避免无速度轨片段误弹同步提示
   const bpmDiff =
+    midiInfo.value.hasEmbeddedTempo &&
     typeof props.projectBpm === 'number' &&
     Math.abs(Math.round(midiInfo.value.bpm) - Math.round(props.projectBpm)) >= 1;
   const sigDiff =
+    midiInfo.value.hasEmbeddedTimeSignature &&
     Boolean(props.projectTimeSignature) &&
     midiInfo.value.timeSignature !== props.projectTimeSignature;
   return bpmDiff || sigDiff;
@@ -136,7 +139,10 @@ function loadMidiFile(file: File) {
   void file.arrayBuffer().then((buf) => {
     try {
       const bytes = new Uint8Array(buf);
-      const info = inspectMidiBuffer(bytes);
+      const info = inspectMidiBuffer(bytes, {
+        fallbackBpm: props.projectBpm,
+        fallbackTimeSignature: props.projectTimeSignature,
+      });
       if (info.tracks.length === 0) {
         message.warning('该 MIDI 文件没有包含有效音符的轨道');
         return;
@@ -192,6 +198,8 @@ function handleDirectMidiImport() {
       startSec: midiStartSec.value,
       endSec: midiEndSec.value,
       voiceRole: midiVoiceRole.value,
+      fallbackBpm: props.projectBpm,
+      fallbackTimeSignature: props.projectTimeSignature,
     });
     if (converted.noteCount === 0) {
       message.warning('所选时间范围内没有可导入的音符');

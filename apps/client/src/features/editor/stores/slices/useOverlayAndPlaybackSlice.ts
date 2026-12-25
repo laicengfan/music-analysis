@@ -266,6 +266,27 @@ export function useOverlayAndPlaybackSlice(deps: OverlayPlaybackDeps) {
     if (soloTrackId.value === phraseId) soloTrackId.value = null;
   }
 
+  /** 根据仍存在的乐句 ID 集合清理已删叠加轨，播放中同步热卸载音频与清空高亮 */
+  function pruneOverlayTracks(remainingIds: Set<string>) {
+    const removed = overlayTracks.value.filter((t) => !remainingIds.has(t.phraseId));
+    if (removed.length === 0) return;
+    if (isPlaying.value) {
+      for (const t of removed) {
+        audioEngine.detachExtraTrack(t.phraseId);
+      }
+    }
+    for (const t of removed) {
+      emitPlaybackBeat(t.phraseId, null, []);
+    }
+    overlayTracks.value = overlayTracks.value.filter((t) => remainingIds.has(t.phraseId));
+    if (focusedTrackId.value && !remainingIds.has(focusedTrackId.value)) {
+      focusedTrackId.value = null;
+    }
+    if (soloTrackId.value && !remainingIds.has(soloTrackId.value)) {
+      soloTrackId.value = null;
+    }
+  }
+
   function clearOverlayTracks() {
     if (isPlaying.value) {
       for (const t of overlayTracks.value) {
@@ -376,11 +397,15 @@ export function useOverlayAndPlaybackSlice(deps: OverlayPlaybackDeps) {
     audioEngine.setMetronomeEnabled(val);
   });
 
-  watch(speed, () => {
+  function reschedulePlaybackIfPlaying() {
     if (!isPlaying.value) return;
     const resumeFromId = activePlayNoteId.value ?? playStartNoteId.value;
     audioEngine.stop();
     void startPlaybackFrom(resumeFromId);
+  }
+
+  watch(speed, () => {
+    reschedulePlaybackIfPlaying();
   });
 
   const visiblePlayNoteIds = computed(() =>
@@ -481,12 +506,14 @@ export function useOverlayAndPlaybackSlice(deps: OverlayPlaybackDeps) {
     toggleOverlayPhrase,
     selectAllOverlayPhrases,
     removeOverlayTrack,
+    pruneOverlayTracks,
     clearOverlayTracks,
     togglePlayback,
     playForRecording,
     replayPlayback,
     playFromBeginning,
     stopPlayback,
+    reschedulePlaybackIfPlaying,
     requestScrollToNote,
     requestScrollToStart,
     resumeAutoFollow,

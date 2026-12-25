@@ -132,4 +132,52 @@ describe('demoBackend（静态演示模式虚拟后端）', () => {
     expect((await demoEditorApi.getWorkspace(p1.id)).tree).toHaveLength(1);
     expect((await demoEditorApi.getWorkspace(p2.id)).tree).toHaveLength(1);
   });
+
+  it('修改曲目 BPM 时默认等比缩放全曲 MIDI 事实层秒数，并支持显式关闭', async () => {
+    const created = await demoProjectsApi.create({
+      name: 'BPM 缩放测试',
+      bpm: 120,
+      time_signature: '4/4',
+      author: '测试',
+      key_signature: 'C',
+    });
+    const phraseId = `${created.id}-p1`;
+    await demoEditorApi.savePhraseTree(created.id, [
+      { id: phraseId, title: '主旋律', is_category: false, children: [] },
+    ]);
+    await demoEditorApi.saveMotifs(phraseId, [
+      {
+        id: 'm-bpm',
+        name: '主题',
+        group_name: '',
+        group_height: 0,
+        group_color: '#3b82f6',
+        notes: [
+          {
+            id: 'n1',
+            melody: 1,
+            duration: 4,
+            octave: 'default',
+            accidental: 'default',
+            is_rest: false,
+            is_dotted: false,
+            is_triplet: false,
+            is_sustain: false,
+            height: 7,
+            lyric: '',
+            color: '',
+            midi: 60,
+            start_sec: 0,
+            end_sec: 0.5,
+          },
+        ],
+      },
+    ]);
+
+    await demoProjectsApi.update(created.id, { bpm: 60 });
+    expect((await demoEditorApi.getMotifs(phraseId))[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+
+    await demoProjectsApi.update(created.id, { bpm: 120 }, { scaleFactTimings: false });
+    expect((await demoEditorApi.getMotifs(phraseId))[0].notes[0].end_sec).toBeCloseTo(1.0, 3);
+  });
 });

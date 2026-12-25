@@ -67,10 +67,13 @@ describe('projectArchive & projectTemplates', () => {
     const popId = pop.tree[0].id;
     expect(pop.motifs[popId]).toHaveLength(2);
     expect(pop.settings[popId].voice_role).toBe('melody');
+    expect(pop.settings[popId].instrument).toBe('grand_piano');
 
     const ballad = buildTemplateSeed('ballad_68')!;
     expect(ballad.tree).toHaveLength(1);
-    expect(ballad.settings[ballad.tree[0].id].key_signature).toBe('G');
+    const balladId = ballad.tree[0].id;
+    expect(ballad.settings[balladId].key_signature).toBe('G');
+    expect(ballad.settings[balladId].instrument).toBe('grand_piano');
 
     const drums = buildTemplateSeed('drums_groove')!;
     const drumId = drums.tree[0].id;

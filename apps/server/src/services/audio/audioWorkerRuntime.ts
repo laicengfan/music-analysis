@@ -2,12 +2,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { resolveServerPath } from '../../config/paths.js';
 
-export const WORKER_DIR = resolve(process.cwd(), 'audio-worker');
+export const WORKER_DIR = resolveServerPath('audio-worker');
 const WORKER_SCRIPT = join(WORKER_DIR, 'worker.py');
 const VENV_PYTHON = join(WORKER_DIR, '.venv/bin/python');
-export const JOBS_ROOT = resolve(process.cwd(), 'data/audio-jobs');
+export const JOBS_ROOT = resolveServerPath('data/audio-jobs');
 
 export const SAFE_JOB_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 export const SAFE_STEM_FILE_RE =

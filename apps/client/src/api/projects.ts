@@ -38,10 +38,15 @@ export const projectsApi = {
     });
   },
 
-  /** 局部更新曲目元信息（含 BPM、拍号、调号与画布默认底色） */
-  update(id: string, payload: UpdateProjectPayload): Promise<Project> {
-    if (IS_DEMO_MODE) return demoProjectsApi.update(id, payload);
-    return request<Project>(`/projects/${encodeURIComponent(id)}`, {
+  /** 局部更新曲目元信息（含 BPM、拍号、调号与画布默认底色；默认随 BPM 等比缩放事实层时间） */
+  update(
+    id: string,
+    payload: UpdateProjectPayload,
+    opts?: { scaleFactTimings?: boolean },
+  ): Promise<Project> {
+    if (IS_DEMO_MODE) return demoProjectsApi.update(id, payload, opts);
+    const qs = opts?.scaleFactTimings === false ? '?scaleFactTimings=0' : '';
+    return request<Project>(`/projects/${encodeURIComponent(id)}${qs}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     });

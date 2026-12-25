@@ -85,7 +85,7 @@ async function executeCreatePhraseFromTemplate(
 
     await editorApi.saveMotifs(newNode.id, seed.motifs);
     await store.savePhraseSettings(newNode.id, seed.settings);
-    await store.savePhraseTree(next, { forcePersist: true });
+    await store.savePhraseTree(next, { skipMotifLibraryRefresh: true });
     void store.refreshMotifLibraryIfLoaded();
     emit('selectCreated', newNode.id, parentCategoryId);
     message.success(`已新建「${title}」乐句`);
@@ -182,8 +182,8 @@ async function handleDiscardAndCreateTemplate() {
       <a-button
         type="text"
         size="small"
+        class="!text-muted-foreground hover:!text-foreground"
         :loading="creatingPhrase"
-        :tabindex="store.isEditing ? 0 : -1"
       >
         <template #icon><Plus class="inline h-3.5 w-3.5" /></template>
       </a-button>
@@ -192,12 +192,12 @@ async function handleDiscardAndCreateTemplate() {
 
   <a-modal
     :open="pendingTemplateId !== null"
-    title="当前有未保存的编辑修改"
+    title="当前乐句有未保存的修改"
     :width="420"
     @cancel="pendingTemplateId = null"
   >
     <p class="py-1 text-sm text-muted-foreground">
-      从模板新建会立即保存并切换到新乐句，请先保存或放弃当前未保存的修改再继续。
+      从模板新建会立即创建并切换到新乐句，请先保存或放弃当前画布上未保存的修改再继续。
     </p>
     <template #footer>
       <div class="flex items-center justify-end gap-2">

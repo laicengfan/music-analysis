@@ -160,7 +160,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
       },
       {
         label: '左右工具区自动出现',
-        text: '左侧会亮起新建乐句和常用动机库，右侧会滑出当前音符的音高、时值、歌词等设置区。',
+        text: '左侧会亮起常用动机库，右侧会滑出当前音符的音高、时值、歌词等设置区。',
       },
     ],
     actionHint: '点右上角「编辑」，或按一下键盘 E',
@@ -172,7 +172,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     stageTag: '新建乐句',
     title: '给整首歌分段落、加声部',
     description:
-      '进入编辑后，左侧「乐段」右上角会出现「+」新建乐句和新建分组两个小图标，用来添新声部或整理段落。',
+      '左侧「乐段」右上角随时都有「+」新建乐句和新建分组两个小图标，用来添新声部或整理段落。',
     targetSelector: '[data-onboarding="phrase-create-btns"]',
     secondarySelectors: ['[data-onboarding="io-btn"]'],
     tips: [
